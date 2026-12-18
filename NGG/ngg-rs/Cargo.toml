@@ -1,0 +1,22 @@
+[package]
+name = "ngg_core"
+version = "0.5.0"
+edition = "2021"
+description = "Rust fast-path runtime for Krypton Wrapper / NG-GL4ES"
+license = "MIT"
+
+[lib]
+name = "ngg_core"
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = false
+debug = false
+
+[profile.dev]
+panic = "abort"
