@@ -105,6 +105,7 @@ set(C_SRC_FILES
     src/gl/loader.c
     src/gl/logs.c
     src/gl/ngg_rust.c
+    src/gl/ngg_gl32.c
     src/gl/matrix.c
     src/gl/matvec.c
     src/gl/oldprogram.c

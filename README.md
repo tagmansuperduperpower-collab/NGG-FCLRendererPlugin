@@ -51,6 +51,9 @@ change Minecraft settings; it only adds internal fast paths:
   driver program-binary cache.
 * Lazy CPU mirror for array VBOs that live in real GLES 3 VBOs.
 * Reduced log flush overhead and low-end device tier detection.
+* GLES 3.0 sync objects (fences) resolved through glGetProcAddress, and
+  glInvalidateFramebuffer/glInvalidateSubFramebuffer forwarded as discard
+  hints for user FBOs.
 
 Environment variables:
 

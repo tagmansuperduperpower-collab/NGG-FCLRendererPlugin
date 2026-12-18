@@ -13,6 +13,7 @@
 #include "oldprogram.h"
 #include "samplers.h"
 #include "matrix.h"
+#include "ngg_gl32.h"
 
 #include "../glx/hardext.h"
 
@@ -1043,6 +1044,15 @@ void* APIENTRY_GL4ES gl4es_GetProcAddress(const char* name) {
     // GL 3.0
 
     _EX(glMemoryBarrier);
+    _EX(glInvalidateFramebuffer);
+    _EX(glInvalidateSubFramebuffer);
+    // Sync objects are exported natively by glesnative.cpp.
+    EX(glFenceSync);
+    EX(glIsSync);
+    EX(glDeleteSync);
+    EX(glClientWaitSync);
+    EX(glWaitSync);
+    EX(glGetSynciv);
 
     // Sampler
     _EX(glGenSamplers);
