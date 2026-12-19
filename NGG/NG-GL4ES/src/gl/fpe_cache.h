@@ -42,6 +42,7 @@ void fpe_InitPSA(const char* name);
 void fpe_FreePSA();
 void fpe_readPSA();
 void fpe_writePSA();
+void fpe_FlushPSA(void);
 int fpe_GetProgramPSA(GLuint program, fpe_state_t* state);
 void fpe_AddProgramPSA(GLuint program, fpe_state_t* state);
 

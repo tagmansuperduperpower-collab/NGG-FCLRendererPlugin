@@ -1,4 +1,4 @@
-//! Rust fast-path runtime for NG-GL4ES / Krypton Wrapper.
+//! Rust fast-path runtime for lightRenDererv1 (fork of NG-GL4ES / Krypton Wrapper).
 //!
 //! The crate is linked into libng_gl4es.so as a static library. All public C
 //! ABI entry points are intentionally small and use only plain pointers so the

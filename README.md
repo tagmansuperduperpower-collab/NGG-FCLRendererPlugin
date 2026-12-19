@@ -1,9 +1,9 @@
 NGG-FCLRendererPlugin
 ====
 
-This is the **plugin application** for *Fold Craft Launcher*, *Zalith Launcher* and *Pojav·Glow·Worm* to use Krypton Wrapper.
+This is the **plugin application** for *Fold Craft Launcher*, *Zalith Launcher* and *Pojav·Glow·Worm* to use lightRenDererv1.
 
-If you want to learn more about **Krypton Wrapper**, please see [NG-GL4ES](https://github.com/BZLZHH/NG-GL4ES).
+**lightRenDererv1** is a fork of **Krypton Wrapper / NG-GL4ES** by **BZLZHH** ([upstream](https://github.com/BZLZHH/NG-GL4ES)). Fork made by **sham**.
 
 License
 ====
@@ -15,7 +15,7 @@ Please see [LICENSE](https://github.com/BZLZHH/NGG-FCLRendererPlugin/blob/main/L
 Third party components
 ====
 
-Here are the third-party components that this plugin application is using (**NOT Krypton Wrapper**):
+Here are the third-party components that this plugin application is using (**NOT lightRenDererv1**):
 [LICENSE](LICENSE)
 **OkHttp** by **Square**: [github](https://github.com/square/okhttp)
 
@@ -35,7 +35,7 @@ Here are the third-party components that this plugin application is using (**NOT
 
 What's more, this project also mentions [ANGLE](https://github.com/google/angle) by **Google**, but it does **NOT** provide it.
 
-**(See [NG-GL4ES](https://github.com/BZLZHH/NG-GL4ES) to check what third-party components Krypton Wrapper is using)**
+**(See [NG-GL4ES](https://github.com/BZLZHH/NG-GL4ES) to check what third-party components lightRenDererv1 is using)**
 
 NGG Rust renderer core
 ====

@@ -1,4 +1,4 @@
-Krypton Wrapper
+lightRenDererv1
 ====
 
 > [!NOTE]
@@ -9,7 +9,9 @@ Krypton Wrapper
 >
 > See [Releases](https://github.com/BZLZHH/NG-GL4ES/releases)
 
-**Krypton Wrapper** *(aka NG-GL4ES)* is a fork from [gl4es](https://github.com/ptitSeb/gl4es) and [gl4es-114-extra](https://github.com/PojavLauncherTeam/gl4es-114-extra). 
+**lightRenDererv1** is a fork of **Krypton Wrapper** *(aka NG-GL4ES)* by **BZLZHH**, which itself is a fork from [gl4es](https://github.com/ptitSeb/gl4es) and [gl4es-114-extra](https://github.com/PojavLauncherTeam/gl4es-114-extra).
+
+Original project by **BZLZHH** (and **ptitSeb** for gl4es). Fork made by **sham**. 
 
 Features
 ====

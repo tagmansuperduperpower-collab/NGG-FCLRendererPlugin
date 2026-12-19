@@ -296,6 +296,12 @@ void actually_detachshader(GLuint shader);
 
 void deleteProgram(program_t* glprogram, khint_t k_program) {
     free(glprogram->attach);
+    // NGG: dense uniform lookup table
+    if (glprogram->uniform_fast) {
+        free(glprogram->uniform_fast);
+        glprogram->uniform_fast = NULL;
+        glprogram->uniform_fast_size = 0;
+    }
     // clean attribloc
     if (glprogram->attribloc) {
         attribloc_t* m;
@@ -690,6 +696,12 @@ static void clear_program(program_t* glprogram) {
     }
     // clear all Uniform cache
     glprogram->num_uniform = 0;
+    // NGG: dense uniform lookup table is rebuilt by fill_program
+    if (glprogram->uniform_fast) {
+        free(glprogram->uniform_fast);
+        glprogram->uniform_fast = NULL;
+        glprogram->uniform_fast_size = 0;
+    }
     if (glprogram->uniform) {
         uniform_t* m;
         khint_t k;
@@ -788,12 +800,36 @@ static void fill_program(program_t* glprogram) {
         DBG(else SHUT_LOGD("LIBGL: Warning, getting Uniform #%d info failed with %s\n", i, PrintEnum(e2)))
     }
     free(name);
+    // NGG: build dense location -> uniform_t* table once per link/load so the
+    // per-draw uniform path avoids a khash lookup for every builtin.
+    if (glprogram->uniform_fast) {
+        free(glprogram->uniform_fast);
+        glprogram->uniform_fast = NULL;
+        glprogram->uniform_fast_size = 0;
+    }
+    if (glprogram->uniform) {
+        uniform_t* m;
+        khint_t k;
+        int max_loc = -1;
+        kh_foreach(glprogram->uniform, k, m, if (m->id >= 0 && (int)m->id > max_loc) max_loc = (int)m->id;)
+        if (max_loc >= 0 && max_loc < 4096) {
+            glprogram->uniform_fast = (uniform_t**)calloc((size_t)max_loc + 1, sizeof(uniform_t*));
+            if (glprogram->uniform_fast) {
+                glprogram->uniform_fast_size = max_loc + 1;
+                kh_foreach(glprogram->uniform, k, m, if (m->id >= 0 && (int)m->id < glprogram->uniform_fast_size)
+                                                       glprogram->uniform_fast[m->id] = m;)
+            }
+        }
+    }
     // reset uniform cache
     if (glprogram->cache.cap < uniform_cache) {
-        glprogram->cache.cap = uniform_cache;
-        glprogram->cache.cache = malloc(glprogram->cache.cap);
+        void* new_cache = realloc(glprogram->cache.cache, uniform_cache);
+        if (new_cache) {
+            glprogram->cache.cache = new_cache;
+            glprogram->cache.cap = uniform_cache;
+        }
     }
-    memset(glprogram->cache.cache, 0, glprogram->cache.cap);
+    if (glprogram->cache.cache) memset(glprogram->cache.cache, 0, glprogram->cache.cap);
     // Maybe Sampler uniform should not be initialized to 0, but to -1, to be sure the value is initialized?
     if (glprogram->uniform) {
         uniform_t* m;

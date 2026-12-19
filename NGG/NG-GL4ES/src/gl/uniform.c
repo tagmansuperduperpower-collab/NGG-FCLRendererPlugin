@@ -122,16 +122,26 @@ int n_uniform(GLenum type) {
     return 0;
 }
 
+
+// NGG: O(1) uniform lookup using the dense table built in fill_program,
+// falling back to the khash for unusual/sparse locations.
+static inline uniform_t* ngg_uniform_at(program_t* glprogram, GLint location) {
+    if (!glprogram || location < 0) return NULL;
+    if (glprogram->uniform_fast && location < glprogram->uniform_fast_size)
+        return glprogram->uniform_fast[location];
+    if (!glprogram->uniform) return NULL;
+    khint_t k = kh_get(uniformlist, glprogram->uniform, location);
+    if (k == kh_end(glprogram->uniform)) return NULL;
+    return kh_value(glprogram->uniform, k);
+}
+
 void APIENTRY_GL4ES gl4es_glGetUniformfv(GLuint program, GLint location, GLfloat* params) {
     DBG(SHUT_LOGD("glGetUniformfv(%d, %d, %p)\n", program, location, params);)
     FLUSH_BEGINEND;
     CHECK_PROGRAM(void, program);
 
-    khint_t k;
-    uniform_t* gluniform = NULL;
-    k = kh_get(uniformlist, glprogram->uniform, location);
-    if (k != kh_end(glprogram->uniform)) {
-        gluniform = kh_value(glprogram->uniform, k);
+    uniform_t* gluniform = ngg_uniform_at(glprogram, location);
+    if (gluniform) {
         uintptr_t offs = gluniform->cache_offs;
         int size = gluniform->cache_size;
         if (is_uniform_float(gluniform->type)) {
@@ -154,11 +164,8 @@ void APIENTRY_GL4ES gl4es_glGetUniformiv(GLuint program, GLint location, GLint* 
     FLUSH_BEGINEND;
     CHECK_PROGRAM(void, program);
 
-    khint_t k;
-    uniform_t* gluniform = NULL;
-    k = kh_get(uniformlist, glprogram->uniform, location);
-    if (k != kh_end(glprogram->uniform)) {
-        gluniform = kh_value(glprogram->uniform, k);
+    uniform_t* gluniform = ngg_uniform_at(glprogram, location);
+    if (gluniform) {
         uintptr_t offs = gluniform->cache_offs;
         int size = gluniform->cache_size;
         if (is_uniform_int(gluniform->type)) {
@@ -189,14 +196,11 @@ void GoUniformfv(program_t* glprogram, GLint location, int size, int count, cons
         return;
     }
 
-    khint_t k;
-    uniform_t* m;
-    k = kh_get(uniformlist, glprogram->uniform, location);
-    if (k == kh_end(glprogram->uniform)) {
+    uniform_t* m = ngg_uniform_at(glprogram, location);
+    if (!m) {
         errorShim(GL_INVALID_OPERATION);
         return;
     }
-    m = kh_value(glprogram->uniform, k);
     if (size != n_uniform(m->type) || !is_uniform_float(m->type) || count > m->size) {
         errorShim(GL_INVALID_OPERATION);
         return;
@@ -244,14 +248,11 @@ void GoUniformiv(program_t* glprogram, GLint location, int size, int count, cons
         return;
     }
 
-    khint_t k;
-    uniform_t* m;
-    k = kh_get(uniformlist, glprogram->uniform, location);
-    if (k == kh_end(glprogram->uniform)) {
+    uniform_t* m = ngg_uniform_at(glprogram, location);
+    if (!m) {
         errorShim(GL_INVALID_OPERATION);
         return;
     }
-    m = kh_value(glprogram->uniform, k);
     if (size != n_uniform(m->type) || !is_uniform_int(m->type) || count > m->size) {
         errorShim(GL_INVALID_OPERATION);
         return;
@@ -571,14 +572,11 @@ void GoUniformMatrix2fv(program_t* glprogram, GLint location, GLsizei count, GLb
         errorShim(GL_INVALID_VALUE);
         return;
     }
-    khint_t k;
-    uniform_t* m;
-    k = kh_get(uniformlist, glprogram->uniform, location);
-    if (k == kh_end(glprogram->uniform)) {
+    uniform_t* m = ngg_uniform_at(glprogram, location);
+    if (!m) {
         errorShim(GL_INVALID_OPERATION);
         return;
     }
-    m = kh_value(glprogram->uniform, k);
     if (m->type != GL_FLOAT_MAT2 || count > m->size) {
         errorShim(GL_INVALID_OPERATION);
         return;
@@ -639,14 +637,11 @@ void GoUniformMatrix3fv(program_t* glprogram, GLint location, GLsizei count, GLb
         errorShim(GL_INVALID_VALUE);
         return;
     }
-    khint_t k;
-    uniform_t* m;
-    k = kh_get(uniformlist, glprogram->uniform, location);
-    if (k == kh_end(glprogram->uniform)) {
+    uniform_t* m = ngg_uniform_at(glprogram, location);
+    if (!m) {
         errorShim(GL_INVALID_OPERATION);
         return;
     }
-    m = kh_value(glprogram->uniform, k);
     if (m->type != GL_FLOAT_MAT3 || count > m->size) {
         errorShim(GL_INVALID_OPERATION);
         return;
@@ -707,14 +702,11 @@ void GoUniformMatrix4fv(program_t* glprogram, GLint location, GLsizei count, GLb
         errorShim(GL_INVALID_VALUE);
         return;
     }
-    khint_t k;
-    uniform_t* m;
-    k = kh_get(uniformlist, glprogram->uniform, location);
-    if (k == kh_end(glprogram->uniform)) {
+    uniform_t* m = ngg_uniform_at(glprogram, location);
+    if (!m) {
         errorShim(GL_INVALID_OPERATION);
         return;
     }
-    m = kh_value(glprogram->uniform, k);
     if (m->type != GL_FLOAT_MAT4 || count > m->size) {
         errorShim(GL_INVALID_OPERATION);
         return;
@@ -751,13 +743,10 @@ int GetUniformi(program_t* glprogram, GLint location) {
         return 0;
     }
 
-    khint_t k;
-    uniform_t* m;
-    k = kh_get(uniformlist, glprogram->uniform, location);
-    if (k == kh_end(glprogram->uniform)) {
+    uniform_t* m = ngg_uniform_at(glprogram, location);
+    if (!m) {
         return 0;
     }
-    m = kh_value(glprogram->uniform, k);
 
     // ok, grab the value in the cache
     GLint ret;
@@ -771,13 +760,10 @@ const char* GetUniformName(program_t* glprogram, GLint location) {
         return 0;
     }
 
-    khint_t k;
-    uniform_t* m;
-    k = kh_get(uniformlist, glprogram->uniform, location);
-    if (k == kh_end(glprogram->uniform)) {
+    uniform_t* m = ngg_uniform_at(glprogram, location);
+    if (!m) {
         return 0;
     }
-    m = kh_value(glprogram->uniform, k);
 
     // ok, grab the value in the cache
     return m->name;

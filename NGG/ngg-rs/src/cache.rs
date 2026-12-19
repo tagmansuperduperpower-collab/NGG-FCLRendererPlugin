@@ -43,6 +43,14 @@ fn pick_root() -> Option<PathBuf> {
             return Some(p);
         }
     }
+    if let Ok(dir) = std::env::var("NGG_DIR_PATH") {
+        if !dir.is_empty() {
+            let p = PathBuf::from(dir).join("cache");
+            if writable_dir(&p) {
+                return Some(p);
+            }
+        }
+    }
     if let Ok(home) = std::env::var("HOME") {
         if !home.is_empty() {
             let p = PathBuf::from(home).join(".cache").join("ngg");

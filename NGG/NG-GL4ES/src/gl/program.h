@@ -229,6 +229,9 @@ typedef struct {
     khash_t(uniformlist) * uniform;
     khash_t(uniformloc) * uniformloc; // NGG: cached glGetUniformLocation results
     int num_uniform;
+    // NGG: dense location -> uniform_t* table for O(1) hot-path lookups
+    uniform_t** uniform_fast;
+    int uniform_fast_size;
     uniformcache_t cache;
     // builtin attrib
     int has_builtin_attrib;

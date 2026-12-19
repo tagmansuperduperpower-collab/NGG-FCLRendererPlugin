@@ -27,6 +27,7 @@
 #endif // AMIGAOS4
 #include "../gl/debug.h"
 #include "../gl/framebuffers.h"
+#include "../gl/fpe_cache.h"
 #include "../gl/init.h"
 #include "../gl/loader.h"
 #ifdef PANDORA
@@ -1511,6 +1512,7 @@ void gl4es_glXSwapBuffers(Display* display, GLXDrawable drawable) {
     DBG(SHUT_LOGD("\rglXSwapBuffers(%p, %p) ", display, (void*)drawable);)
     LOAD_EGL(eglSwapBuffers);
     // TODO: what if active context is not on the drawable?
+    fpe_FlushPSA();
     realize_textures(0);
     if (glstate->list.active) {
         gl4es_flush();

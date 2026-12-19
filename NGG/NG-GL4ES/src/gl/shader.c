@@ -178,6 +178,25 @@ void APIENTRY_GL4ES gl4es_glCompileShader(GLuint shader) {
                     gles_glGetShaderiv(glshader->id, GL_COMPILE_STATUS, &status);
                 }
             }
+            if (status != GL_TRUE && glshader->source && !glshader->ngg_fast &&
+                strstr(glshader->source, fpeshader_signature) != NULL) {
+                // NGG: the fast FPE conversion skipped its test compile; on a
+                // driver rejection redo it with the full fallback chain.
+                free(glshader->converted);
+                glshader->converted = NULL;
+                free(glshader->before_patch);
+                glshader->before_patch = NULL;
+                ngg_reset_uniform_decls(glshader);
+                glshader->is_converted_essl_320 = 0;
+                glshader->converted = ConvertShaderConditionallyEx(glshader, 1);
+                LOAD_GLES2(glShaderSource);
+                if (gles_glShaderSource && glshader->converted) {
+                    const GLchar* sources[] = {glshader->converted};
+                    gles_glShaderSource(glshader->id, 1, sources, NULL);
+                    gles_glCompileShader(glshader->id);
+                    gles_glGetShaderiv(glshader->id, GL_COMPILE_STATUS, &status);
+                }
+            }
             if (status != GL_TRUE) {
                 DBG(SHUT_LOGD("LIBGL: Error while compiling shader %d. Original source is:\n%s\n=======\n",
                               glshader->id, glshader->source);)

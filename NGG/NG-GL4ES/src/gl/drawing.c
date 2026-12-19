@@ -327,9 +327,12 @@ static void glDrawElementsCommon(GLenum mode, GLint first, GLsizei count, GLuint
     LOAD_GLES_FPE(glEnable);
     LOAD_GLES_FPE(glDisable);
     LOAD_GLES_FPE(glMultiTexCoord4f);
+    /* NGG: on GLES2/3 the client-array state already lives in the VAO and is
+     * applied by realize_glenv(); fpe_EnableDisableClientState() was a no-op
+     * for ES>1, so only the GLES1 path needs these per-draw calls. */
 #define client_state(A, B, C)                                                                                          \
-    if ((glstate->vao->vertexattrib[A].enabled != glstate->gleshard->vertexattrib[A].enabled) ||                       \
-        (hardext.esversion != 1)) {                                                                                    \
+    if (hardext.esversion == 1 &&                                                                                      \
+        glstate->vao->vertexattrib[A].enabled != glstate->gleshard->vertexattrib[A].enabled) {                         \
         C if (glstate->vao->vertexattrib[A].enabled) fpe_glEnableClientState(B);                                       \
         else fpe_glDisableClientState(B);                                                                              \
     }

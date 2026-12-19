@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "../glx/hardext.h"
 #include "gl4es.h"
@@ -96,6 +97,7 @@ KHASH_MAP_INIT_FPE(psalist, psa_t*);
 typedef struct gl4es_psa_s {
     int size;
     int dirty;
+    time_t last_try;
     kh_psalist_t* cache;
 } gl4es_psa_t;
 
@@ -138,8 +140,16 @@ void fpe_readPSA() {
         fclose(f);
         return;
     }
+    if (n < 0 || n > 100000) {
+        fclose(f);
+        return; // corrupt archive
+    }
     for (int i = 0; i < n; ++i) {
         psa_t* p = (psa_t*)calloc(1, sizeof(psa_t));
+        if (!p) {
+            fclose(f);
+            return;
+        }
         if (fread(&p->state, sizeof(p->state), 1, f) != 1) {
             free(p);
             fclose(f);
@@ -150,12 +160,17 @@ void fpe_readPSA() {
             fclose(f);
             return;
         }
-        if (fread(&p->size, sizeof(p->size), 1, f) != 1) {
+        if (fread(&p->size, sizeof(p->size), 1, f) != 1 || p->size <= 0 || p->size > 16 * 1024 * 1024) {
             free(p);
             fclose(f);
             return;
         }
         p->prog = malloc(p->size);
+        if (!p->prog) {
+            free(p);
+            fclose(f);
+            return;
+        }
         if (fread(p->prog, p->size, 1, f) != 1) {
             free(p->prog);
             free(p);
@@ -164,6 +179,11 @@ void fpe_readPSA() {
         }
         int ret;
         khint_t k = kh_put(psalist, psa->cache, &p->state, &ret);
+        if (!ret) {
+            psa_t* old = kh_value(psa->cache, k);
+            free(old->prog);
+            free(old);
+        }
         kh_value(psa->cache, k) = p;
         psa->size = kh_size(psa->cache);
     }
@@ -174,44 +194,59 @@ void fpe_readPSA() {
 void fpe_writePSA() {
     if (!psa || !psa_name) return;
     if (!psa->dirty) return; // no need
-    FILE* f = fopen(psa_name, "wb");
-    if (!f) return;
-    if (fwrite(PSA_SIGN, sizeof(PSA_SIGN), 1, f) != 1) {
-        fclose(f);
-        return; // to short
+    // Write to a temporary file and rename, so a process killed mid-write
+    // never leaves a truncated archive behind.
+    size_t namelen = strlen(psa_name);
+    char* tmpname = (char*)malloc(namelen + 5);
+    if (!tmpname) return;
+    memcpy(tmpname, psa_name, namelen);
+    memcpy(tmpname + namelen, ".tmp", 5);
+    FILE* f = fopen(tmpname, "wb");
+    if (!f) {
+        free(tmpname);
+        return;
     }
+    int ok = 1;
+    if (fwrite(PSA_SIGN, sizeof(PSA_SIGN), 1, f) != 1) ok = 0;
     int version = CACHE_VERSION;
-    if (fwrite(&version, sizeof(version), 1, f) != 1) {
-        fclose(f);
-        return;
-    }
+    if (ok && fwrite(&version, sizeof(version), 1, f) != 1) ok = 0;
     int sz_fpe = sizeof(fpe_state_t);
-    if (fwrite(&sz_fpe, sizeof(sz_fpe), 1, f) != 1) {
-        fclose(f);
-        return;
-    }
-    if (fwrite(&psa->size, sizeof(psa->size), 1, f) != 1) {
-        fclose(f);
-        return;
-    }
+    if (ok && fwrite(&sz_fpe, sizeof(sz_fpe), 1, f) != 1) ok = 0;
+    if (ok && fwrite(&psa->size, sizeof(psa->size), 1, f) != 1) ok = 0;
     psa_t* p;
-    kh_foreach_value(
-        psa->cache, p,
-        if (fwrite(&p->state, sizeof(p->state), 1, f) != 1) {
-            fclose(f);
-            return;
-        } if (fwrite(&p->format, sizeof(p->format), 1, f) != 1) {
-            fclose(f);
-            return;
-        } if (fwrite(&p->size, sizeof(p->size), 1, f) != 1) {
-            fclose(f);
-            return;
-        } if (fwrite(p->prog, p->size, 1, f) != 1) {
-            fclose(f);
-            return;
-        });
-    fclose(f);
-    DBG(SHUT_LOGD("Saved a PSA with %d Precompiled Programs\n", psa->size);)
+    if (ok) {
+        kh_foreach_value(
+            psa->cache, p,
+            if (fwrite(&p->state, sizeof(p->state), 1, f) != 1 ||
+                fwrite(&p->format, sizeof(p->format), 1, f) != 1 ||
+                fwrite(&p->size, sizeof(p->size), 1, f) != 1 ||
+                fwrite(p->prog, p->size, 1, f) != 1) {
+                ok = 0;
+                break;
+            });
+    }
+    if (ok && fflush(f) != 0) ok = 0;
+    if (fclose(f) != 0) ok = 0;
+    if (ok) {
+        if (rename(tmpname, psa_name) != 0) ok = 0;
+    }
+    if (!ok) remove(tmpname);
+    free(tmpname);
+    if (ok) {
+        psa->dirty = 0;
+        DBG(SHUT_LOGD("Saved a PSA with %d Precompiled Programs\n", psa->size);)
+    }
+}
+
+// Called at frame boundaries. Persist newly compiled programs periodically
+// so they survive the Android process being killed without running atexit
+// destructors, while avoiding a full archive rewrite on every frame.
+void fpe_FlushPSA(void) {
+    if (!psa || !psa_name || !psa->dirty) return;
+    time_t now = time(NULL);
+    if (psa->last_try != 0 && now - psa->last_try < 3) return;
+    psa->last_try = now;
+    fpe_writePSA();
 }
 
 void fpe_InitPSA(const char* name) {

@@ -43,6 +43,22 @@ void fpe_shader_reset_internals();
 
 globals4es_t globals4es = {0};
 
+#ifndef _WIN32
+// NGG: find a writable folder for the FPE program archive. Opening in append
+// mode both tests writability and creates the (empty) file if missing.
+static int ngg_psa_path_for_dir(const char* dir, char* out, size_t outsz) {
+    if (!dir || !dir[0]) return 0;
+    size_t len = strlen(dir);
+    while (len > 1 && dir[len - 1] == '/') len--;
+    int n = snprintf(out, outsz, "%.*s/.gl4es.psa", (int)len, dir);
+    if (n <= 0 || (size_t)n >= outsz) return 0;
+    FILE* f = fopen(out, "ab");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
+#endif
+
 #if defined(PANDORA) || defined(CHIP) || (defined(GOA_CLONE) && !defined(__aarch64__))
 static void fast_math() {
     // enable Cortex A8 RunFast
@@ -116,10 +132,26 @@ void initialize_gl4es() {
         NGGDirectory = malloc(strlen(DEFAULT_NGG_DIRECTORY_PATH) + 1);
         strcpy(NGGDirectory, DEFAULT_NGG_DIRECTORY_PATH);
     }
+#ifndef _WIN32
+    // Default the Rust disk cache to a subfolder of the NGG directory (which
+    // the launcher can write) unless the user set NGG_CACHE_DIR explicitly.
+    {
+        const char* cur_cache = getenv("NGG_CACHE_DIR");
+        if (!cur_cache || !cur_cache[0]) {
+            size_t dlen = strlen(NGGDirectory);
+            char* cache_dir = (char*)malloc(dlen + 8);
+            if (cache_dir) {
+                snprintf(cache_dir, dlen + 8, "%s/cache", NGGDirectory);
+                setenv("NGG_CACHE_DIR", cache_dir, 1);
+                free(cache_dir);
+            }
+        }
+    }
+#endif
 
     clear_log();
     ngg_init();
-    SHUT_LOGD("Initialising Krypton Wrapper")
+    SHUT_LOGD("Initialising lightRenDererv1")
 
     config_refresh();
 
@@ -437,14 +469,14 @@ void initialize_gl4es() {
 
     if (env_version) {
         snprintf(globals4es.version, 64,
-                 globals4es.use_mc_color == 1 ? "%s §aKrypton Wrapper %s%s%d.%d.%d%s§r"
-                                              : "%s Krypton Wrapper %s%s%d.%d.%d%s",
+                 globals4es.use_mc_color == 1 ? "%s §alightRenDererv1 %s%s%d.%d.%d%s§r"
+                                              : "%s lightRenDererv1 %s%s%d.%d.%d%s",
                  env_version, version_color, VERSION_TYPE, MAJOR, MINOR, REVISION, VERSION_SUFFIX);
         SHUT_LOGD("Targeting OpenGL %s", env_version);
     } else {
         snprintf(globals4es.version, 64,
-                 globals4es.use_mc_color == 1 ? "%d.%d §aKrypton Wrapper %s%s%d.%d.%d%s§r"
-                                              : "%d.%d Krypton Wrapper %s%s%d.%d.%d%s",
+                 globals4es.use_mc_color == 1 ? "%d.%d §alightRenDererv1 %s%s%d.%d.%d%s§r"
+                                              : "%d.%d lightRenDererv1 %s%s%d.%d.%d%s",
                  globals4es.gl / 10, globals4es.gl % 10, version_color, VERSION_TYPE, MAJOR, MINOR, REVISION,
                  VERSION_SUFFIX);
         SHUT_LOGD("Targeting OpenGL %d.%d", globals4es.gl / 10, globals4es.gl % 10);
@@ -748,27 +780,42 @@ void initialize_gl4es() {
         env(LIBGL_NOPSA, globals4es.nopsa, "Don't use PrecompiledShaderArchive");
         if (globals4es.nopsa == 0) {
             cwd[0] = '\0';
-            // TODO: What to do on ANDROID and EMSCRIPTEN?
             const char* custom_psa = GetEnvVar("LIBGL_PSA_FOLDER");
 #ifdef __linux__
             const char* home = GetEnvVar("HOME");
-            if (custom_psa)
-                strcpy(cwd, custom_psa);
-            else if (home)
-                strcpy(cwd, home);
-            if (strlen(cwd))
-                if (cwd[strlen(cwd)] != '/') strcat(cwd, "/");
+            const char* cache_root = ngg_cache_root();
+            const char* dirs[6];
+            int ndirs = 0;
+            dirs[ndirs++] = custom_psa;
+            dirs[ndirs++] = NGGDirectory;
+            dirs[ndirs++] = (cache_root && cache_root[0]) ? cache_root : NULL;
+            dirs[ndirs++] = home;
+            dirs[ndirs++] = "/data/local/tmp";
+            dirs[ndirs++] = "/sdcard/NGG";
+            int found = 0;
+            for (int i = 0; i < ndirs; i++) {
+                if (ngg_psa_path_for_dir(dirs[i], cwd, sizeof(cwd))) {
+                    found = 1;
+                    break;
+                }
+            }
+            if (found) {
+                SHUT_LOGD("Using PSA file %s", cwd);
+                fpe_InitPSA(cwd);
+                fpe_readPSA();
+            }
 #elif defined AMIGAOS4
             if (custom_psa)
                 strcpy(cwd, custom_psa);
             else
                 strcpy(cwd, "PROGDIR:");
-#endif
             if (strlen(cwd)) {
+                if (cwd[strlen(cwd) - 1] != '/') strcat(cwd, "/");
                 strcat(cwd, ".gl4es.psa");
                 fpe_InitPSA(cwd);
                 fpe_readPSA();
             }
+#endif
         }
     } else
         SHUT_LOGD("Not using PSA (prgbin_n=%d, notexarray=%d)", hardext.prgbin_n, globals4es.notexarray);

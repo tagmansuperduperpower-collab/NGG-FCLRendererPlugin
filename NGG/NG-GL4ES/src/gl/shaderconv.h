@@ -5,6 +5,7 @@
 #include "program.h"
 
 char* ConvertShaderConditionally(struct shader_s* shader_source);
+char* ConvertShaderConditionallyEx(struct shader_s* shader_source, int force_test);
 char* ConvertShader(const char* pBuffer, int isVertex, shaderconv_need_t* need, int forwardPort);
 
 int isBuiltinAttrib(const char* name);

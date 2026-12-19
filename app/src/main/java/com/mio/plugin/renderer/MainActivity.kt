@@ -76,7 +76,7 @@ class MainActivity : Activity() {
             setPadding(32, 32, 32, 32)
         }
 
-        val kryptonTextView = MaterialTextView(this).apply {
+        val titleTextView = MaterialTextView(this).apply {
             text = "lightRenDererv1"
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineLarge)
             gravity = Gravity.CENTER
@@ -98,7 +98,7 @@ class MainActivity : Activity() {
         }
 
         val byTextView = MaterialTextView(this).apply {
-            text = "By BZLZHH"
+            text = "Original by BZLZHH (NG-GL4ES / Krypton Wrapper)\nFork made by sham"
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
             gravity = Gravity.CENTER
         }
@@ -119,13 +119,13 @@ class MainActivity : Activity() {
         }
 
         val settingText1 = MaterialTextView(this).apply {
-            text = "禁用 ANGLE"
+            text = "Disable ANGLE"
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
             gravity = Gravity.CENTER
         }
 
         val settingText2 = MaterialTextView(this).apply {
-            text = "启用 ANGLE"
+            text = "Enable ANGLE"
             paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
             gravity = Gravity.CENTER
@@ -147,7 +147,7 @@ class MainActivity : Activity() {
         horizontalInnerLayout.addView(settingText2.apply { setPadding(8.dpToPx(),0,0,0) })
 
         val angleDisabledHint = MaterialTextView(this).apply {
-            text = "ANGLE 在当前版本被禁用，后续可能修复 (x7)"
+            text = "ANGLE is disabled in this version and may be fixed later"
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
             setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
             gravity = Gravity.CENTER
@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         }
 
         val goToWebsiteButton = MaterialButton(this).apply {
-            text = "跳转至官网"
+            text = "Visit Website"
             setOnClickListener {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl))
                 startActivity(intent)
@@ -183,11 +183,11 @@ class MainActivity : Activity() {
         }
 
         val shareLogButton = MaterialButton(this).apply {
-            text = "分享日志文件"
+            text = "Share Log File"
             setOnClickListener {
                 val logFile = File(NGGConfigEditor.LOG_FILE_PATH)
                 if (!logFile.exists()) {
-                    Toast.makeText(context, "日志文件不存在！", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Log file does not exist!", Toast.LENGTH_SHORT).show()
                 } else {
                     try {
                         val fileUri = FileProvider.getUriForFile(
@@ -200,10 +200,10 @@ class MainActivity : Activity() {
                             putExtra(Intent.EXTRA_STREAM, fileUri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        startActivity(Intent.createChooser(shareIntent, "分享日志文件"))
+                        startActivity(Intent.createChooser(shareIntent, "Share Log File"))
                     } catch (e: Exception) {
                         e.printStackTrace()
-                        Toast.makeText(context, "分享日志文件失败！", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Failed to share log file!", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -215,16 +215,16 @@ class MainActivity : Activity() {
         }
 
         val showReadmeButton = MaterialButton(this).apply {
-            text = "查看 README.md"
+            text = "Show README.md"
             setOnClickListener {
                 if (markdownViewAnimFinished) {
                     markdownViewAnimFinished = false
                     isMarkdownVisible = !isMarkdownVisible
                     if (isMarkdownVisible) {
-                        text = "隐藏 README.md"
+                        text = "Hide README.md"
                         fetchMarkdown(layout)
                     } else {
-                        text = "查看 README.md"
+                        text = "Show README.md"
                         markdownView?.let { hideMarkdownWithAnimation(it, layout) }
                     }
                 }
@@ -237,7 +237,7 @@ class MainActivity : Activity() {
         }
 
         layout.apply {
-            addView(kryptonTextView)
+            addView(titleTextView)
             addView(releaseTextView)
             addView(byTextView)
             addView(divider)
@@ -271,19 +271,19 @@ class MainActivity : Activity() {
                 hasAllFilesPermission = true
             } else {
                 MaterialAlertDialogBuilder(this)
-                    .setTitle("权限请求")
-                    .setMessage("程序需要获取访问所有文件权限才能正常使用 lightRenDererv1 设置功能。是否授予？")
-                    .setPositiveButton("是") { _: DialogInterface?, _: Int ->
+                    .setTitle("Permission Request")
+                    .setMessage("lightRenDererv1 needs All Files Access permission to read and save its settings. Grant permission?")
+                    .setPositiveButton("Yes") { _: DialogInterface?, _: Int ->
                         val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
                         intent.data = Uri.parse("package:" + this.packageName)
                         startActivityForResult(intent, REQUEST_CODE)
                         isNoticedAllFilesPermissionMissing = false
                     }
-                    .setNegativeButton("否") { _: DialogInterface?, _: Int ->
+                    .setNegativeButton("No") { _: DialogInterface?, _: Int ->
                         isNoticedAllFilesPermissionMissing = true
                         Toast.makeText(
                             this,
-                            "拒绝授权将导致设置功能无法正常工作",
+                            "Settings will not work without this permission",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -312,7 +312,7 @@ class MainActivity : Activity() {
             ) {
                 hasAllFilesPermission = true
             } else {
-                Toast.makeText(this, "拒绝授权将导致设置功能无法正常工作", Toast.LENGTH_SHORT)
+                Toast.makeText(this, "Settings will not work without this permission", Toast.LENGTH_SHORT)
                     .show()
                 hasAllFilesPermission = false
             }
@@ -330,13 +330,13 @@ class MainActivity : Activity() {
     private fun checkVulkanSupportability(context: Context) {
         if (!isVulkanSupported(context)) {
             AlertDialog.Builder(context)
-                .setTitle("警告")
-                .setMessage("检测到设备不支持 Vulkan! 这意味着此设备无法使用带有 ANGLE 的 lightRenDererv1!\n\n您应当前往官网，下载\"NO-ANGLE\"版本。")
-                .setPositiveButton("前往官网") { _: DialogInterface?, _: Int ->
+                .setTitle("Warning")
+                .setMessage("This device does not support Vulkan, so the ANGLE version of lightRenDererv1 cannot be used.\n\nPlease download the NO-ANGLE build from the website.")
+                .setPositiveButton("Visit Website") { _: DialogInterface?, _: Int ->
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl))
                     startActivity(intent)
                 }
-                .setNegativeButton("继续使用此版本") { _: DialogInterface?, _: Int ->  }
+                .setNegativeButton("Continue Anyway") { _: DialogInterface?, _: Int ->  }
                 .setOnKeyListener { _, keyCode, _ ->
                     keyCode == KeyEvent.KEYCODE_BACK
                 }
@@ -405,13 +405,13 @@ class MainActivity : Activity() {
         //    // device is Adreno 740
         //    if (useANGLE)
         //        AlertDialog.Builder(this)
-        //            .setTitle("警告")
-        //            .setMessage("检测到设备的 GPU 是 Adreno 740! Adreno 740 可能在使用了 ANGLE 的 Krypton Wrapper 的中出现严重渲染错误!\n\n您应当前往官网，下载\"NO-ANGLE\"版本。")
-        //            .setPositiveButton("前往官网") { _: DialogInterface?, _: Int ->
+        //            .setTitle("Warning")
+        //            .setMessage("Adreno 740 detected! The ANGLE build may show severe rendering errors on Adreno 740. Download the NO-ANGLE build instead.")
+        //            .setPositiveButton("Visit Website") { _: DialogInterface?, _: Int ->
         //                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl))
         //                startActivity(intent)
         //            }
-        //            .setNegativeButton("继续使用此版本") { _: DialogInterface?, _: Int ->  }
+        //            .setNegativeButton("Continue Anyway") { _: DialogInterface?, _: Int ->  }
         //            .setOnKeyListener { _, keyCode, _ ->
         //                keyCode == KeyEvent.KEYCODE_BACK
         //            }
@@ -420,13 +420,13 @@ class MainActivity : Activity() {
         //} else {
         //    if (!useANGLE)
         //     AlertDialog.Builder(this)
-        //         .setTitle("警告")
-        //         .setMessage("检测到设备的 GPU 不是 Adreno 740! 非 Adreno 740 的设备在没有使用 ANGLE 的 Krypton Wrapper 的中出现少部分光影渲染错误，且效率更低!\n\n您应当前往官网，下载没有标注\"NO-ANGLE\"版本。")
-        //         .setPositiveButton("前往官网") { _: DialogInterface?, _: Int ->
+        //         .setTitle("Warning")
+        //         .setMessage("Non-Adreno 740 GPU detected! The non-ANGLE build may have shader issues and lower performance. Download the build without NO-ANGLE in its name.")
+        //         .setPositiveButton("Visit Website") { _: DialogInterface?, _: Int ->
         //             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl))
         //             startActivity(intent)
         //         }
-        //         .setNegativeButton("继续使用此版本") { _: DialogInterface?, _: Int ->  }
+        //         .setNegativeButton("Continue Anyway") { _: DialogInterface?, _: Int ->  }
         //         .setOnKeyListener { _, keyCode, _ ->
         //             keyCode == KeyEvent.KEYCODE_BACK
         //         }
@@ -480,7 +480,7 @@ class MainActivity : Activity() {
             val shape = GradientDrawable()
             shape.shape = GradientDrawable.RECTANGLE
             shape.cornerRadius = 100f
-            shape.setColor(backgroundColor) // 设置主题色的淡色背景
+            shape.setColor(backgroundColor) // subtle tint of the theme color
             background = shape
         }
         markwon.setMarkdown(markdownView!!, markdownContent)
@@ -562,7 +562,7 @@ class MainActivity : Activity() {
                 isNoticedAllFilesPermissionMissing = false
             } else {
                 if (!isNoticedAllFilesPermissionMissing)
-                    Toast.makeText(this, "拒绝授权将导致设置功能无法正常工作", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Settings will not work without this permission", Toast.LENGTH_SHORT).show()
                 isNoticedAllFilesPermissionMissing = true
                 hasAllFilesPermission = false
             }
