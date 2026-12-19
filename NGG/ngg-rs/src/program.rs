@@ -115,6 +115,13 @@ pub fn put(material: &[u8], format: u32, data: &[u8]) {
     cache::put("program", key, &encode(format, &value.1));
 }
 
+fn guarded<R, F: FnOnce() -> R>(fallback: R, f: F) -> R {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => v,
+        Err(_) => fallback,
+    }
+}
+
 /// Returns a malloc'd buffer and writes format/len; free with ngg_free.
 #[no_mangle]
 pub unsafe extern "C" fn ngg_program_get(
@@ -127,7 +134,7 @@ pub unsafe extern "C" fn ngg_program_get(
         return std::ptr::null_mut();
     }
     let bytes = std::slice::from_raw_parts(material, material_len);
-    match get(bytes) {
+    match guarded(None, || get(bytes)) {
         Some((format, data)) => {
             if !out_format.is_null() {
                 *out_format = format;
@@ -154,7 +161,7 @@ pub unsafe extern "C" fn ngg_program_put(
     }
     let material = std::slice::from_raw_parts(material, material_len);
     let data = std::slice::from_raw_parts(data as *const u8, data_len);
-    put(material, format, data);
+    guarded((), || put(material, format, data));
 }
 
 #[cfg(test)]

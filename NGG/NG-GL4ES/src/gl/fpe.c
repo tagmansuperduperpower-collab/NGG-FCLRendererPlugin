@@ -1478,6 +1478,7 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
             // check if new value has to be sent to hardware
             if (v->enabled) {
                 // array case
+                if (w->buffer && (w->size == GL_BGRA || w->type == GL_DOUBLE)) buffer_ensure_mirror(w->buffer, 1);
                 void* ptr = (void*)((uintptr_t)w->pointer + ((w->buffer) ? (uintptr_t)w->buffer->data : 0));
                 if (dirty || v->size != w->size || v->type != w->type || v->normalized != w->normalized ||
                     v->stride != w->stride || v->buffer != w->buffer || (w->real_buffer == 0 && v->pointer != ptr) ||

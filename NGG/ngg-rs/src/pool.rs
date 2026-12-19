@@ -30,7 +30,7 @@ impl Pool {
     }
 
     unsafe fn alloc(&mut self, size: usize, align: usize) -> *mut u8 {
-        if size == 0 {
+        if size == 0 || align > (1 << 20) || size > isize::MAX as usize / 2 {
             return ptr::null_mut();
         }
         let align = align.max(1).next_power_of_two();

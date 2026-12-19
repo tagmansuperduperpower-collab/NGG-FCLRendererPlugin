@@ -71,7 +71,10 @@ pub unsafe extern "C" fn ngg_cache_dir() -> *const c_char {
 
 #[no_mangle]
 pub unsafe extern "C" fn ngg_pool_alloc(size: usize, align: usize) -> *mut c_void {
-    pool::alloc(size, align) as *mut c_void
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pool::alloc(size, align))) {
+        Ok(p) => p as *mut c_void,
+        Err(_) => std::ptr::null_mut(),
+    }
 }
 
 #[no_mangle]

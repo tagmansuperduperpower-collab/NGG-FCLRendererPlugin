@@ -32,85 +32,74 @@ void VISIBLE glBindFragDataLocation(GLuint program, GLuint colorNumber, const GL
     DBG(SHUT_LOGD("glBindFragDataLocation(%d, %d, \"%s\")\n", program, colorNumber, name))
     FLUSH_BEGINEND;
     CHECK_PROGRAM(void, program)
-    if (glprogram->last_frag) {
-        if (!glprogram->last_frag->before_patch) {
-            glprogram->last_frag->before_patch = glprogram->last_frag->converted;
+    if (!glprogram->last_frag || !glprogram->last_frag->converted || !name) return;
+    shader_t* frag = glprogram->last_frag;
+    if (!frag->before_patch) frag->before_patch = strdup(frag->converted);
+    if (!frag->before_patch) return;
+
+    // Always patch from the original converted source so repeated calls do not
+    // stack duplicate layout qualifiers.
+    char* cur = strdup(frag->before_patch);
+    if (!cur) return;
+
+    size_t tlen = strlen(name) + 32;
+    char* targetPattern = malloc(tlen);
+    if (!targetPattern) {
+        free(cur);
+        return;
+    }
+    snprintf(targetPattern, tlen, "out[ ]+[A-Za-z0-9 ]+[ ]+%s", name);
+    regex_t regex;
+    regmatch_t pmatch[1];
+    if (regcomp(&regex, targetPattern, REG_EXTENDED) != 0) {
+        fprintf(stderr, "Failed to compile regex\n");
+        free(targetPattern);
+        free(cur);
+        return;
+    }
+    free(targetPattern);
+
+    size_t search_off = 0;
+    while (cur[search_off] && regexec(&regex, cur + search_off, 1, pmatch, 0) == 0) {
+        size_t so = search_off + (size_t)pmatch[0].rm_so;
+        size_t eo = search_off + (size_t)pmatch[0].rm_eo;
+        size_t matchLen = eo - so;
+        char* origin = malloc(matchLen + 1);
+        if (!origin) break;
+        memcpy(origin, cur + so, matchLen);
+        origin[matchLen] = '\0';
+
+        size_t resultLen = strlen(origin) + 32;
+        char* result = malloc(resultLen);
+        if (!result) {
+            free(origin);
+            break;
         }
-        DBG(SHUT_LOGD("Target shader:\n%s\n", glprogram->last_frag->converted))
-        int len = strlen(name);
-        int tlen = len + 32;
-        char* targetPattern = malloc(sizeof(char) * tlen);
-        if (!targetPattern) {
-            DBG(fprintf(stderr, "Memory allocation failed for targetPattern\n"));
-            return;
-        }
-        sprintf(targetPattern, "out[ ]+[A-Za-z0-9 ]+[ ]+%s", name);
-        DBG(SHUT_LOGD("%s\n", targetPattern))
-        regex_t regex;
-        regmatch_t pmatch[1];
-        char* origin = NULL;
-        char* result = NULL;
-
-        if (regcomp(&regex, targetPattern, REG_EXTENDED) != 0) {
-            fprintf(stderr, "Failed to compile regex\n");
-            return;
-        }
-
-        char* searchStart = glprogram->last_frag->converted;
-        while (regexec(&regex, searchStart, 1, pmatch, 0) == 0) {
-            size_t matchLen = pmatch[0].rm_eo - pmatch[0].rm_so;
-            origin = (char*)malloc(matchLen + 1);
-            if (!origin) {
-                fprintf(stderr, "Memory allocation failed\n");
-                break;
-            }
-            strncpy(origin, searchStart + pmatch[0].rm_so, matchLen);
-            origin[matchLen] = '\0';
-
-            size_t resultLen = strlen(origin) + 30; // "layout (location = )" + colorNumber + null terminator
-            result = (char*)malloc(resultLen);
-            if (!result) {
-                fprintf(stderr, "Memory allocation failed\n");
-                free(origin);
-                break;
-            }
-            snprintf(result, resultLen, "layout (location = %d) %s", colorNumber, origin);
-
-            char* temp = strstr(searchStart, origin);
-            if (temp) {
-                size_t prefixLen = temp - glprogram->last_frag->converted;
-                size_t suffixLen = strlen(temp + matchLen);
-                size_t newLen = prefixLen + strlen(result) + suffixLen + 1;
-
-                char* newConverted = (char*)malloc(newLen);
-                if (!newConverted) {
-                    fprintf(stderr, "Memory allocation failed\n");
-                    free(origin);
-                    free(result);
-                    break;
-                }
-
-                strncpy(newConverted, glprogram->last_frag->converted, prefixLen);
-                newConverted[prefixLen] = '\0';
-                strcat(newConverted, result);
-                strcat(newConverted, temp + matchLen);
-
-                strcpy(glprogram->last_frag->converted, newConverted);
-                free(newConverted);
-            }
-
+        snprintf(result, resultLen, "layout (location = %d) %s", colorNumber, origin);
+        size_t result_len = strlen(result);
+        size_t tail_len = strlen(cur) - eo;
+        size_t newLen = so + result_len + tail_len + 1;
+        char* next = malloc(newLen);
+        if (!next) {
             free(origin);
             free(result);
-
-            searchStart += pmatch[0].rm_eo;
+            break;
         }
-
-        regfree(&regex);
-        // glprogram->last_frag->converted = gl4es_inplace_replace(glprogram->last_frag->converted, &size, target,
-        // replacement);
-        DBG(SHUT_LOGD("Resulting shader:\n%s\n", glprogram->last_frag->converted))
-        glprogram->frag_data_changed = 1;
+        memcpy(next, cur, so);
+        memcpy(next + so, result, result_len);
+        memcpy(next + so + result_len, cur + eo, tail_len + 1);
+        free(cur);
+        cur = next;
+        search_off = so + result_len;
+        free(origin);
+        free(result);
     }
+    regfree(&regex);
+    free(frag->converted);
+    frag->converted = cur;
+    glprogram->frag_data_changed = 1;
+}
+
     /*if (!program) {
         noerrorShim();
         return;
@@ -163,7 +152,6 @@ void VISIBLE glBindFragDataLocation(GLuint program, GLuint colorNumber, const GL
     }
     glprogram->linked = 1;
     noerrorShim();*/
-}
 void merge_uniforms(uniforms_declarations uniforms1, uniforms_declarations uniforms2) {
     int i = 0, j = 0;
     // ҵһյλã initial_value == NULL
@@ -395,10 +383,14 @@ void APIENTRY_GL4ES gl4es_glGetActiveAttrib(GLuint program, GLuint index, GLsize
             glprogram->attribloc, attribloc, if (attribloc->real_index == index) {
                 if (type) *type = attribloc->type;
                 if (size) *size = attribloc->size;
-                if (length) *length = strlen(attribloc->glname);
-                if (bufSize && name) {
-                    strncpy(name, attribloc->glname, bufSize - 1);
-                    name[bufSize - 1] = '\0';
+                if (bufSize > 0 && name) {
+                    size_t nlen = strlen(attribloc->glname);
+                    if (nlen > (size_t)bufSize - 1) nlen = (size_t)bufSize - 1;
+                    memcpy(name, attribloc->glname, nlen);
+                    name[nlen] = '\0';
+                    if (length) *length = (GLsizei)nlen;
+                } else if (length) {
+                    *length = (GLsizei)strlen(attribloc->glname);
                 }
                 DBG(SHUT_LOGD("found, type=%s, size=%d, name=%s/%s\n", PrintEnum(attribloc->type), attribloc->size,
                               attribloc->name, attribloc->glname))
@@ -488,10 +480,14 @@ void APIENTRY_GL4ES gl4es_glGetActiveUniform(GLuint program, GLuint index, GLsiz
             glprogram->uniform, m, if (m->internal_id == index) {
                 if (type) *type = m->type;
                 if (size) *size = m->size;
-                if (length) *length = strlen(m->name);
-                if (bufSize && name) {
-                    strncpy(name, m->name, bufSize - 1);
-                    name[bufSize - 1] = '\0';
+                if (bufSize > 0 && name) {
+                    size_t nlen = strlen(m->name);
+                    if (nlen > (size_t)bufSize - 1) nlen = (size_t)bufSize - 1;
+                    memcpy(name, m->name, nlen);
+                    name[nlen] = '\0';
+                    if (length) *length = (GLsizei)nlen;
+                } else if (length) {
+                    *length = (GLsizei)strlen(m->name);
                 }
                 DBG(SHUT_LOGD(" found %s (%zd), type=%s, size=%d\n", m->name, strlen(m->name), PrintEnum(m->type),
                               m->size))
@@ -611,6 +607,7 @@ GLint APIENTRY_GL4ES gl4es_glGetUniformLocation(GLuint program, const GLchar* na
 
     noerrorShim();
     int res = -1;
+    if (!name) return res;
     if (strncmp(name, "gl_", 3) == 0) {
         DBG(SHUT_LOGD(" internal uniform: -1\n"))
         return res;
@@ -624,12 +621,14 @@ GLint APIENTRY_GL4ES gl4es_glGetUniformLocation(GLuint program, const GLchar* na
     int index = 0;
     int l = strlen(name);
     // get array (only if end with ])
-    if (name[l - 1] == ']') {
+    if (l > 0 && name[l - 1] == ']') {
         char* p = strrchr(name, '[');
-        l = p - name;
-        p++;
-        while (p && *p >= '0' && *p <= '9') {
-            index = index * 10 + *(p++) - '0';
+        if (p) {
+            l = (int)(p - name);
+            p++;
+            while (*p >= '0' && *p <= '9') {
+                index = index * 10 + *(p++) - '0';
+            }
         }
     }
     if (glprogram->uniform) {
@@ -842,6 +841,21 @@ static void fill_program(program_t* glprogram) {
     free(name);
 }
 
+static glProgramBinary_PTR ngg_glProgramBinary = NULL;
+static glGetProgramBinary_PTR ngg_glGetProgramBinary = NULL;
+static int ngg_progbin_loaded = 0;
+
+static void ngg_load_gles_program_binary_fns(void) {
+    if (ngg_progbin_loaded) return;
+    ngg_progbin_loaded = 1;
+    if (gles == NULL) return;
+    ngg_glProgramBinary = (glProgramBinary_PTR)proc_address(gles, "glProgramBinary");
+    if (!ngg_glProgramBinary) ngg_glProgramBinary = (glProgramBinary_PTR)proc_address(gles, "glProgramBinaryOES");
+    ngg_glGetProgramBinary = (glGetProgramBinary_PTR)proc_address(gles, "glGetProgramBinary");
+    if (!ngg_glGetProgramBinary)
+        ngg_glGetProgramBinary = (glGetProgramBinary_PTR)proc_address(gles, "glGetProgramBinaryOES");
+}
+
 int gl4es_useProgramBinary(GLuint program, int length, GLenum format, const void* binary) {
     if (hardext.prgbin_n == 0) return 0;
     DBG(SHUT_LOGD("useProgramBinary(%d, %d, %d, %p)\n", program, length, format, binary))
@@ -850,12 +864,11 @@ int gl4es_useProgramBinary(GLuint program, int length, GLenum format, const void
 
     clear_program(glprogram);
 
-    LOAD_GLES(glProgramBinary);
-    if (!gles_glProgramBinary) { LOAD_GLES_OES(glProgramBinary); }
+    ngg_load_gles_program_binary_fns();
     LOAD_GLES2(glGetProgramiv);
 
-    if (!gles_glProgramBinary) return 0;
-    gles_glProgramBinary(glprogram->id, format, binary, length);
+    if (!ngg_glProgramBinary) return 0;
+    ngg_glProgramBinary(glprogram->id, format, binary, length);
 
     gles_glGetProgramiv(glprogram->id, GL_LINK_STATUS, &glprogram->linked);
     DBG(SHUT_LOGD(" link status = %d\n", glprogram->linked))
@@ -876,17 +889,16 @@ int gl4es_getProgramBinary(GLuint program, int* length, GLenum* format, void** b
     CHECK_PROGRAM(int, program)
     noerrorShim();
 
-    LOAD_GLES(glGetProgramBinary);
-    if (!gles_glGetProgramBinary) { LOAD_GLES_OES(glGetProgramBinary); }
+    ngg_load_gles_program_binary_fns();
     LOAD_GLES2(glGetProgramiv);
 
-    if (!gles_glGetProgramBinary) return 0;
+    if (!ngg_glGetProgramBinary) return 0;
     int l;
     gles_glGetProgramiv(glprogram->id, GL_PROGRAM_BINARY_LENGTH_OES, &l);
     if (!l) return 0;
 
     *binary = malloc(l);
-    gles_glGetProgramBinary(glprogram->id, l, length, format, *binary);
+    ngg_glGetProgramBinary(glprogram->id, l, length, format, *binary);
 
     return (*length);
 }
@@ -899,8 +911,12 @@ void APIENTRY_GL4ES gl4es_glGetProgramBinary(GLuint program, GLsizei bufSize, GL
     }
     DBG(SHUT_LOGD("glGetProgramBinary(%d, %d, %p, %p, %p)\n", program, bufSize, length, binaryFormat, binary))
     CHECK_PROGRAM(void, program)
-    LOAD_GLES_OES(glGetProgramBinary);
-    gles_glGetProgramBinary(glprogram->id, bufSize, length, binaryFormat, binary);
+    ngg_load_gles_program_binary_fns();
+    if (!ngg_glGetProgramBinary) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
+    ngg_glGetProgramBinary(glprogram->id, bufSize, length, binaryFormat, binary);
     errorGL();
 }
 
@@ -924,14 +940,19 @@ typedef struct {
     uint8_t* data;
     size_t len;
     size_t cap;
+    int oom;
 } ngg_bytes_t;
 
 static void ngg_bytes_append(ngg_bytes_t* b, const void* data, size_t len) {
+    if (b->oom) return;
     if (b->len + len > b->cap) {
         size_t cap = b->cap ? b->cap : 1024;
         while (cap < b->len + len) cap *= 2;
         uint8_t* n = (uint8_t*)realloc(b->data, cap);
-        if (!n) return;
+        if (!n) {
+            b->oom = 1;
+            return;
+        }
         b->data = n;
         b->cap = cap;
     }
@@ -1002,23 +1023,13 @@ static uint8_t* ngg_build_program_material(program_t* glprogram, size_t* out_len
         ngg_bytes_u32(&b, (uint32_t)binds[i].index);
         ngg_bytes_str(&b, binds[i].name);
     }
+    if (b.oom) {
+        free(b.data);
+        if (out_len) *out_len = 0;
+        return NULL;
+    }
     if (out_len) *out_len = b.len;
     return b.data;
-}
-
-static glProgramBinary_PTR ngg_glProgramBinary = NULL;
-static glGetProgramBinary_PTR ngg_glGetProgramBinary = NULL;
-static int ngg_progbin_loaded = 0;
-
-static void ngg_load_gles_program_binary_fns(void) {
-    if (ngg_progbin_loaded) return;
-    ngg_progbin_loaded = 1;
-    if (gles == NULL) return;
-    ngg_glProgramBinary = (glProgramBinary_PTR)proc_address(gles, "glProgramBinary");
-    if (!ngg_glProgramBinary) ngg_glProgramBinary = (glProgramBinary_PTR)proc_address(gles, "glProgramBinaryOES");
-    ngg_glGetProgramBinary = (glGetProgramBinary_PTR)proc_address(gles, "glGetProgramBinary");
-    if (!ngg_glGetProgramBinary)
-        ngg_glGetProgramBinary = (glGetProgramBinary_PTR)proc_address(gles, "glGetProgramBinaryOES");
 }
 
 static int ngg_try_load_program_binary(GLuint program, program_t* glprogram, const uint8_t* material, size_t len) {
@@ -1124,7 +1135,7 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
             }
         }
         // for glBindFragDataLocation
-        if (glprogram->last_vert && glprogram->frag_data_changed == 1) {
+        if (glprogram->last_vert && glprogram->last_frag && glprogram->frag_data_changed == 1) {
             LOAD_GLES2(glShaderSource);
             LOAD_GLES2(glCompileShader);
             LOAD_GLES2(glAttachShader);

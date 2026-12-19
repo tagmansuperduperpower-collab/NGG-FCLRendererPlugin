@@ -29,7 +29,10 @@ void APIENTRY_GL4ES gl4es_glInvalidateFramebuffer(GLenum target, GLsizei numAtta
         noerrorShim();
         return;
     }
-    if (glstate->fbo.fbo_draw && glstate->fbo.fbo_draw->id != 0) {
+    // Only forward when the hardware draw framebuffer really is fbo_draw;
+    // GL_READ_FRAMEBUFFER invalidation is a pure hint and is skipped.
+    if (target != GL_READ_FRAMEBUFFER && glstate->fbo.current_fb == glstate->fbo.fbo_draw &&
+        glstate->fbo.fbo_draw && glstate->fbo.fbo_draw->id != 0) {
         static ngg_pInvalidateFramebuffer p = NULL;
         static int tried = 0;
         if (!tried) {
@@ -37,7 +40,7 @@ void APIENTRY_GL4ES gl4es_glInvalidateFramebuffer(GLenum target, GLsizei numAtta
             p = (ngg_pInvalidateFramebuffer)ngg_gles_proc("glInvalidateFramebuffer");
         }
         if (p) {
-            p(target, numAttachments, attachments);
+            p(GL_DRAW_FRAMEBUFFER, numAttachments, attachments);
             errorGL();
             return;
         }
@@ -56,7 +59,8 @@ void APIENTRY_GL4ES gl4es_glInvalidateSubFramebuffer(GLenum target, GLsizei numA
         noerrorShim();
         return;
     }
-    if (glstate->fbo.fbo_draw && glstate->fbo.fbo_draw->id != 0) {
+    if (target != GL_READ_FRAMEBUFFER && glstate->fbo.current_fb == glstate->fbo.fbo_draw &&
+        glstate->fbo.fbo_draw && glstate->fbo.fbo_draw->id != 0) {
         static ngg_pInvalidateSubFramebuffer p = NULL;
         static int tried = 0;
         if (!tried) {
@@ -64,7 +68,7 @@ void APIENTRY_GL4ES gl4es_glInvalidateSubFramebuffer(GLenum target, GLsizei numA
             p = (ngg_pInvalidateSubFramebuffer)ngg_gles_proc("glInvalidateSubFramebuffer");
         }
         if (p) {
-            p(target, numAttachments, attachments, x, y, width, height);
+            p(GL_DRAW_FRAMEBUFFER, numAttachments, attachments, x, y, width, height);
             errorGL();
             return;
         }

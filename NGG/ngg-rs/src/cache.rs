@@ -12,6 +12,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use crate::hash;
@@ -19,6 +20,7 @@ use crate::hash;
 const MAX_ENTRY_BYTES: usize = 16 * 1024 * 1024;
 
 static ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn writable_dir(path: &Path) -> bool {
     if fs::create_dir_all(path).is_err() {
@@ -92,7 +94,8 @@ pub fn put(subdir: &str, key: u64, data: &[u8]) {
     };
     let name = hash::hex(key);
     let final_path = dir.join(&name);
-    let tmp_path = dir.join(format!(".{}.{}.tmp", name, std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = dir.join(format!(".{}.{}.{}.tmp", name, std::process::id(), seq));
     let Ok(mut file) = File::create(&tmp_path) else {
         return;
     };

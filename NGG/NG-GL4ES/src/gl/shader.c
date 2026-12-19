@@ -23,6 +23,8 @@
 
 KHASH_MAP_IMPL_INT(shaderlist, shader_t*);
 
+static void ngg_reset_uniform_decls(struct shader_s* glshader);
+
 GLuint APIENTRY_GL4ES gl4es_glCreateShader(GLenum shaderType) {
     DBG(SHUT_LOGD("glCreateShader(%s)\n", PrintEnum(shaderType)))
     // sanity check
@@ -65,6 +67,17 @@ GLuint APIENTRY_GL4ES gl4es_glCreateShader(GLenum shaderType) {
         free(glshader->source);
         glshader->source = NULL;
     }
+    if (glshader->converted) {
+        free(glshader->converted);
+        glshader->converted = NULL;
+    }
+    if (glshader->before_patch) {
+        free(glshader->before_patch);
+        glshader->before_patch = NULL;
+    }
+    ngg_reset_uniform_decls(glshader);
+    glshader->ngg_fast = 0;
+    glshader->is_converted_essl_320 = 0;
     glshader->need.need_texcoord = -1;
 
     // all done
@@ -81,6 +94,7 @@ void actually_deleteshader(GLuint shader) {
             kh_del(shaderlist, shaders, k);
             if (glshader->source) free(glshader->source);
             if (glshader->converted) free(glshader->converted);
+            if (glshader->before_patch) free(glshader->before_patch);
             free(glshader);
         }
     }
@@ -121,6 +135,7 @@ void APIENTRY_GL4ES gl4es_glDeleteShader(GLuint shader) {
 
 static void ngg_fallback_convert(struct shader_s* glshader, int glsl_version);
 static char* replace_version_to_es(const char* source, int esversion);
+static void ngg_reset_uniform_decls(struct shader_s* glshader);
 
 void APIENTRY_GL4ES gl4es_glCompileShader(GLuint shader) {
     DBG(SHUT_LOGD("glCompileShader(%d)\n", shader))
@@ -694,6 +709,18 @@ static char* replace_version_to_es(const char* text, int esversion) {
 }
 
 
+// NGG: clear the per-shader uniform-default table before re-converting a
+// shader so redoShader / fallback never appends duplicate entries.
+static void ngg_reset_uniform_decls(struct shader_s* glshader) {
+    if (!glshader) return;
+    int n = glshader->uniforms_declarations_count;
+    if (n < 0) n = 0;
+    if (n > MAX_UNIFORM_VARIABLE_NUMBER) n = MAX_UNIFORM_VARIABLE_NUMBER;
+    for (int i = 0; i < n; i++) memset(&glshader->uniforms_declarations[i], 0, sizeof(uniform_declaration_s));
+    if (n == 0) memset(&glshader->uniforms_declarations[0], 0, sizeof(uniform_declaration_s));
+    glshader->uniforms_declarations_count = 0;
+}
+
 // NGG: try the Rust fast translator / cache before the glslang + SPIRV-Cross
 // path. Returns a ready-to-upload ESSL source, or NULL to use the fallback.
 static char* ngg_try_fast_shader(struct shader_s* glshader, int glsl_version) {
@@ -702,12 +729,17 @@ static char* ngg_try_fast_shader(struct shader_s* glshader, int glsl_version) {
     char* raw = ngg_shader_get(glshader->source, (int)glshader->type, (unsigned)globals4es.esversion,
                                (unsigned)glsl_version, &out_len);
     if (!raw) return NULL;
+    ngg_reset_uniform_decls(glshader);
     char* processed = process_uniform_declarations(raw, glshader->uniforms_declarations,
                                                    &glshader->uniforms_declarations_count);
     char* converted = strdup(processed ? processed : raw);
     if (processed && processed != raw) free(processed);
     ngg_free(raw);
-    if (converted) converted = bsl_patch(converted);
+    if (converted) {
+        char* patched = bsl_patch(converted);
+        free(converted);
+        converted = patched;
+    }
     return converted;
 }
 
@@ -724,8 +756,9 @@ static void ngg_fallback_convert(struct shader_s* glshader, int glsl_version) {
     glshader->ngg_fast = 0;
     free(glshader->converted);
     glshader->converted = NULL;
+    ngg_reset_uniform_decls(glshader);
     if (glsl_version < 140 || (globals4es.es < 3 && globals4es.esversion < 300)) {
-        glshader->converted = strdup(ConvertShaderConditionally(glshader));
+        glshader->converted = ConvertShaderConditionally(glshader);
         glshader->is_converted_essl_320 = 0;
         return;
     }
@@ -734,58 +767,97 @@ static void ngg_fallback_convert(struct shader_s* glshader, int glsl_version) {
         bool isBuiltInVariableConverted = is_glsl_builtin_converted(glshader->source);
         remove_before_version(glshader->source);
         char* convertedSource = glshader->source;
+        glshader->source = NULL;
         if (!isBuiltInVariableConverted) {
             char* conv = ConvertShaderBuiltInVariableOnly(convertedSource, glshader->type == GL_VERTEX_SHADER ? 1 : 0,
                                                           &glshader->need, 1);
             free(convertedSource);
+            glshader->source = NULL;
             convertedSource = conv;
         }
-        if (glshader->type == GL_FRAGMENT_SHADER) {
+        if (convertedSource && glshader->type == GL_FRAGMENT_SHADER) {
             if (contains_glFragColor(convertedSource)) {
                 char* replaced = replace_glFragColor(convertedSource);
-                char* inserted = insert_gl_FragColor_if_missing(replaced);
-                free(convertedSource);
-                free(replaced);
-                convertedSource = inserted;
+                if (replaced) {
+                    char* inserted = insert_gl_FragColor_if_missing(replaced);
+                    free(convertedSource);
+                    free(replaced);
+                    convertedSource = inserted;
+                }
             } else {
                 int sourceLength = strlen(convertedSource) + 1;
                 char* replaced = ReplaceGLFragData(convertedSource, &sourceLength);
-                free(convertedSource);
-                convertedSource = replaced;
+                if (replaced) {
+                    free(convertedSource);
+                    convertedSource = replaced;
+                }
             }
         }
-        if (!isBuiltInVariableConverted) {
+        if (convertedSource && !isBuiltInVariableConverted) {
             char* marked = mark_glsl_builtin_converted(convertedSource);
-            free(convertedSource);
-            convertedSource = marked;
+            if (marked) {
+                free(convertedSource);
+                convertedSource = marked;
+            }
         }
-        glshader->source = strdup(convertedSource);
-        char* versioned = replace_version_line_460(convertedSource);
+        if (glshader->source) {
+            free(glshader->source);
+            glshader->source = NULL;
+        }
+        glshader->source = convertedSource ? strdup(convertedSource) : NULL;
+        char* versioned = convertedSource ? replace_version_line_460(convertedSource) : NULL;
         free(convertedSource);
         convertedSource = versioned;
-        int returnCode = 0;
-        char* result =
-            GLSLtoGLSLES_c(convertedSource, glshader->type, globals4es.esversion, glsl_version, &returnCode);
+        int returnCode = -1;
+        char* result = convertedSource
+                           ? GLSLtoGLSLES_c(convertedSource, glshader->type, globals4es.esversion, glsl_version,
+                                            &returnCode)
+                           : NULL;
         free(convertedSource);
-        if (result != NULL) ngg_cache_shader_result(ngg_orig_source, glshader, glsl_version, result);
-        glshader->converted =
-            strdup(result != NULL ? process_uniform_declarations(result, glshader->uniforms_declarations,
-                                                                 &glshader->uniforms_declarations_count)
-                                  : ConvertShaderConditionally(glshader));
-        glshader->converted = process_uniform_declarations(
-            glshader->converted, glshader->uniforms_declarations, &glshader->uniforms_declarations_count);
-        glshader->converted = bsl_patch(glshader->converted);
+        char* converted = NULL;
+        if (result != NULL && returnCode >= 0) {
+            ngg_cache_shader_result(ngg_orig_source, glshader, glsl_version, result);
+            char* processed = process_uniform_declarations(result, glshader->uniforms_declarations,
+                                                           &glshader->uniforms_declarations_count);
+            converted = strdup(processed ? processed : result);
+            if (processed && processed != result) free(processed);
+        } else {
+            converted = ConvertShaderConditionally(glshader);
+        }
+        free(result);
+        if (converted) {
+            char* patched = bsl_patch(converted);
+            if (patched) {
+                free(converted);
+                converted = patched;
+            }
+        }
+        glshader->converted = converted;
         glshader->is_converted_essl_320 = 0;
         free(ngg_orig_source);
     } else {
-        int returnCode = 0;
+        int returnCode = -1;
         char* result =
             GLSLtoGLSLES_c(glshader->source, glshader->type, globals4es.esversion, glsl_version, &returnCode);
-        if (result != NULL) ngg_cache_shader_result(glshader->source, glshader, glsl_version, result);
-        glshader->converted =
-            strdup(result != NULL ? process_uniform_declarations(result, glshader->uniforms_declarations,
-                                                                 &glshader->uniforms_declarations_count)
-                                  : ConvertShaderConditionally(glshader));
+        char* converted = NULL;
+        if (result != NULL && returnCode >= 0) {
+            ngg_cache_shader_result(glshader->source, glshader, glsl_version, result);
+            char* processed = process_uniform_declarations(result, glshader->uniforms_declarations,
+                                                           &glshader->uniforms_declarations_count);
+            converted = strdup(processed ? processed : result);
+            if (processed && processed != result) free(processed);
+        } else {
+            converted = ConvertShaderConditionally(glshader);
+        }
+        free(result);
+        if (converted) {
+            char* patched = bsl_patch(converted);
+            if (patched) {
+                free(converted);
+                converted = patched;
+            }
+        }
+        glshader->converted = converted;
         glshader->is_converted_essl_320 = 1;
     }
 }
@@ -827,6 +899,13 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
         for (int i = 0; i < count; i++)
             strcat(glshader->source, string[i]);
     }
+    free(glshader->converted);
+    glshader->converted = NULL;
+    free(glshader->before_patch);
+    glshader->before_patch = NULL;
+    ngg_reset_uniform_decls(glshader);
+    glshader->ngg_fast = 0;
+    glshader->is_converted_essl_320 = 0;
     LOAD_GLES2(glShaderSource);
     if (gles_glShaderSource) {
         // adapt shader if needed (i.e. not an es2 context and shader is not #version 100)
@@ -839,11 +918,15 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
             DBG(SHUT_LOGD("%s", glshader->source))
             int isFPEShader = (strstr(glshader->source, fpeshader_signature) != NULL) ? 1 : 0;
             if (glsl_version < 140 && !isFPEShader) {
-                glshader->source = replace_version_line(glshader->source);
+                char* replaced = replace_version_line(glshader->source);
+                if (replaced) {
+                    free(glshader->source);
+                    glshader->source = replaced;
+                }
                 glsl_version = 460;
             }
             if (glsl_version < 140 || (globals4es.es < 3 && globals4es.esversion < 300)) {
-                glshader->converted = strdup(ConvertShaderConditionally(glshader));
+                glshader->converted = ConvertShaderConditionally(glshader);
                 glshader->is_converted_essl_320 = 0;
                 glshader->ngg_fast = 0;
             } else {
@@ -923,6 +1006,11 @@ void redoShader(GLuint shader, shaderconv_need_t* need) {
     if (memcmp(&glshader->need, need, sizeof(shaderconv_need_t)) == 0) return;
     free(glshader->converted);
     glshader->converted = NULL;
+    free(glshader->before_patch);
+    glshader->before_patch = NULL;
+    ngg_reset_uniform_decls(glshader);
+    glshader->ngg_fast = 0;
+    glshader->is_converted_essl_320 = 0;
     memcpy(&glshader->need, need, sizeof(shaderconv_need_t));
     if (is_direct_shader(glshader->source))
         glshader->converted = strdup(glshader->source);
@@ -930,8 +1018,17 @@ void redoShader(GLuint shader, shaderconv_need_t* need) {
         int glsl_version = getGLSLVersion(glshader->source);
         DBG(SHUT_LOGD("[INFO] [Shader] Shader source: "))
         DBG(SHUT_LOGD("%s", glshader->source))
-        if (glsl_version < 150 || globals4es.esversion < 300) {
-            glshader->converted = strdup(ConvertShaderConditionally(glshader));
+        int isFPEShader = (strstr(glshader->source, fpeshader_signature) != NULL) ? 1 : 0;
+        if (glsl_version < 140 && !isFPEShader) {
+            char* replaced = replace_version_line(glshader->source);
+            if (replaced) {
+                free(glshader->source);
+                glshader->source = replaced;
+            }
+            glsl_version = 460;
+        }
+        if (glsl_version < 140 || (globals4es.es < 3 && globals4es.esversion < 300)) {
+            glshader->converted = ConvertShaderConditionally(glshader);
             glshader->is_converted_essl_320 = 0;
         } else {
             char* ngg_fast = ngg_try_fast_shader(glshader, glsl_version);
@@ -946,8 +1043,17 @@ void redoShader(GLuint shader, shaderconv_need_t* need) {
         DBG(SHUT_LOGD("\n[INFO] [Shader] Converted Shader source: \n%s", glshader->converted))
     }
     // send source to GLES2 hardware if any
-    gles_glShaderSource(
-        shader, 1, (const GLchar* const*)((glshader->converted) ? (&glshader->converted) : (&glshader->source)), NULL);
+    const GLchar* finalSource = (glshader->converted) ? glshader->converted : glshader->source;
+    char* tempSource = NULL;
+    if (globals4es.es >= 3 && globals4es.esversion >= 300 && glshader->is_converted_essl_320) {
+        char* esSource = replace_version_to_es(finalSource, globals4es.esversion);
+        if (esSource) {
+            tempSource = esSource;
+            finalSource = esSource;
+        }
+    }
+    gles_glShaderSource(shader, 1, &finalSource, NULL);
+    if (tempSource) free(tempSource);
     // recompile...
     gl4es_glCompileShader(glshader->id);
 }

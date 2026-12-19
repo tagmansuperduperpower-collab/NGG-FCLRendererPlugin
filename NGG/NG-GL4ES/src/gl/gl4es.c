@@ -116,6 +116,7 @@ int adjust_vertices(GLenum mode, int nb) {
     t.size = s;                                                                                                        \
     t.type = type;                                                                                                     \
     t.stride = stride;                                                                                                 \
+    if (glstate->vao->vertex) buffer_ensure_mirror(glstate->vao->vertex, 1);                                           \
     t.pointer = (void*)((char*)pointer + (uintptr_t)((glstate->vao->vertex) ? glstate->vao->vertex->data : 0));        \
     t.real_buffer = (glstate->vao->vertex) ? glstate->vao->vertex->real_buffer : 0;                                    \
     t.real_pointer = (glstate->vao->vertex) ? pointer : 0;                                                             \

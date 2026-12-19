@@ -204,7 +204,6 @@ fn find_version(src: &[u8]) -> Option<VersionLine> {
 fn has_directive(src: &[u8], directive: &[u8]) -> bool {
     let mut pos = 0usize;
     while pos < src.len() {
-        let line_start = pos;
         let mut p = pos;
         while p < src.len() && (src[p] == b' ' || src[p] == b'\t' || src[p] == b'\r') {
             p += 1;
@@ -234,9 +233,6 @@ fn has_directive(src: &[u8], directive: &[u8]) -> bool {
             } else {
                 pos += 1;
             }
-        }
-        if pos == line_start {
-            break;
         }
         if pos < src.len() && src[pos] == b'\n' {
             pos += 1;
@@ -573,6 +569,11 @@ fn translate_fast(src: &[u8], shader_type: u32, es_version: u32) -> Option<Vec<u
     if ver.version < 140 || ver.version > 330 {
         return None;
     }
+    // Compatibility-profile shaders rely on legacy built-ins/qualifiers; let
+    // glslang handle them (the caller rewrites <140 shaders to 330 compat).
+    if src[ver.start..ver.end].windows(13).any(|w| w == b"compatibility") {
+        return None;
+    }
     if shader_type != 0x8B31 && shader_type != 0x8B30 {
         return None; // geometry/tessellation are not ES 3.00
     }
@@ -661,6 +662,15 @@ unsafe fn cstr_bytes<'a>(ptr: *const c_char) -> Option<&'a [u8]> {
     Some(CStr::from_ptr(ptr).to_bytes())
 }
 
+/// Run a closure at the FFI boundary. A panic must never unwind into C (it
+/// would abort the app), so any unexpected input falls back to the C path.
+fn guarded<R, F: FnOnce() -> R>(fallback: R, f: F) -> R {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => v,
+        Err(_) => fallback,
+    }
+}
+
 /// Get a cached result or run the lean translator. Returns a malloc'd buffer
 /// (free with ngg_free) or NULL when the caller must use glslang.
 #[no_mangle]
@@ -674,7 +684,10 @@ pub unsafe extern "C" fn ngg_shader_get(
     let Some(src) = cstr_bytes(src) else {
         return std::ptr::null_mut();
     };
-    match translate_or_cached(src, shader_type as u32, es_version, glsl_version) {
+    let result = guarded(None, || {
+        translate_or_cached(src, shader_type as u32, es_version, glsl_version)
+    });
+    match result {
         Some(data) => {
             if !out_len.is_null() {
                 *out_len = data.len();
@@ -702,7 +715,9 @@ pub unsafe extern "C" fn ngg_shader_put(
         return;
     }
     let bytes = std::slice::from_raw_parts(data as *const u8, data_len);
-    cache_put(src, shader_type as u32, es_version, glsl_version, bytes);
+    guarded((), || {
+        cache_put(src, shader_type as u32, es_version, glsl_version, bytes)
+    });
 }
 
 #[no_mangle]
@@ -715,7 +730,9 @@ pub unsafe extern "C" fn ngg_shader_prefetch(
     let Some(src) = cstr_bytes(src) else {
         return;
     };
-    prefetch(src.to_vec(), shader_type as u32, es_version, glsl_version);
+    guarded((), || {
+        prefetch(src.to_vec(), shader_type as u32, es_version, glsl_version)
+    });
 }
 
 #[cfg(test)]
@@ -769,8 +786,37 @@ mod tests {
     }
 
     #[test]
+    fn rejects_compatibility_profile() {
+        let src = b"#version 330 compatibility\nuniform vec4 c;\nvoid main(){}\n";
+        assert!(translate_fast(src, 0x8B30, 300).is_none());
+    }
+
+    #[test]
+    fn rejects_extension_after_blank_line() {
+        let src = b"#version 150\n\n#extension GL_ARB_gpu_shader5 : enable\nvoid main(){}\n";
+        assert!(translate_fast(src, 0x8B30, 300).is_none());
+    }
+
+    #[test]
     fn rejects_unknown_layout() {
         let src = b"#version 330\nlayout(early_fragment_tests) in;\nvoid main(){}\n";
         assert!(translate_fast(src, 0x8B30, 300).is_none());
+    }
+
+    #[test]
+    fn handles_non_ascii_and_malformed_input_without_panic() {
+        // UTF-8 comments and malformed shaders must either translate or fall
+        // back, never panic across the C ABI.
+        let cases: &[&[u8]] = &[
+            b"",
+            b"\xff\xfe\x00garbage",
+            "#version 150\n// komentar: selamat datang 世界\nin vec3 Position;\nvoid main(){ gl_Position = vec4(Position, 1.0); }\n".as_bytes(),
+            b"#version",
+            b"#version 150\nlayout(binding = ",
+        ];
+        for src in cases {
+            let _ = translate_fast(src, 0x8B31, 300);
+            let _ = translate_fast(src, 0x8B30, 300);
+        }
     }
 }

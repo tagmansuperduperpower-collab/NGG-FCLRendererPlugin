@@ -158,174 +158,243 @@ int startsWith(char* str, char* prefix) {
     return strncmp(str, prefix, strlen(prefix)) == 0;
 }
 
-char* process_uniform_declarations(char* glslCode, uniforms_declarations uniformVector, int* uniformCount) {
-    char* cursor = glslCode;
-    char name[256], type[256], initial_value[1024];
-    int modifiedCodeIndex = 0;
-    size_t maxLength = 1024 * 10;
-    char* modifiedGlslCode = (char*)malloc(maxLength * sizeof(char));
-    if (!modifiedGlslCode) return glslCode;
+static int ngg_ident_char(char c) {
+    return isalnum((unsigned char)c) || c == '_';
+}
 
-    name[0] = type[0] = initial_value[0] = '\0';
+static int ngg_out_append(char** out, size_t* len, size_t* cap, const char* data, size_t n) {
+    if (!*out) {
+        size_t ncap = 1024;
+        char* tmp = (char*)malloc(ncap);
+        if (!tmp) return 0;
+        tmp[0] = '\0';
+        *out = tmp;
+        *cap = ncap;
+    }
+    if (n == 0) return 1;
+    if (*len + n + 1 > *cap) {
+        size_t ncap = *cap ? *cap : 1024;
+        while (*len + n + 1 > ncap) ncap *= 2;
+        char* tmp = (char*)realloc(*out, ncap);
+        if (!tmp) return 0;
+        *out = tmp;
+        *cap = ncap;
+    }
+    memcpy(*out + *len, data, n);
+    *len += n;
+    (*out)[*len] = '\0';
+    return 1;
+}
+
+static int ngg_match_precision(const char* p, const char** precision, const char** next) {
+    if (strncmp(p, "highp", 5) == 0 && !ngg_ident_char(p[5])) {
+        *precision = " highp";
+        p += 5;
+    } else if (strncmp(p, "lowp", 4) == 0 && !ngg_ident_char(p[4])) {
+        *precision = " lowp";
+        p += 4;
+    } else if (strncmp(p, "mediump", 7) == 0 && !ngg_ident_char(p[7])) {
+        *precision = " mediump";
+        p += 7;
+    } else {
+        return 0;
+    }
+    while (isspace((unsigned char)*p)) p++;
+    *next = p;
+    return 1;
+}
+
+char* process_uniform_declarations(char* glslCode, uniforms_declarations uniformVector, int* uniformCount) {
+    if (!glslCode || !uniformCount) return glslCode;
+    int count = *uniformCount;
+    if (count < 0) count = 0;
+    if (count > MAX_UNIFORM_VARIABLE_NUMBER) count = MAX_UNIFORM_VARIABLE_NUMBER;
+    int startCount = count;
+    char* out = NULL;
+    size_t len = 0, cap = 0;
+    const char* cursor = glslCode;
+    char name[256], type[256], initial_value[MAX_INITIAL_VALUE_LENGTH];
 
     while (*cursor) {
-        if (strncmp(cursor, "uniform", 7) == 0) {
-            char* cursor_start = cursor;
-
-            cursor += 7;
-
-            while (isspace((unsigned char)*cursor))
-                cursor++;
-
-            char* precision = NULL;
-            if (startsWith(cursor, "highp")) {
-                precision = " highp";
-                cursor += 5;
-                while (isspace((unsigned char)*cursor))
-                    cursor++;
-            } else if (startsWith(cursor, "lowp")) {
-                precision = " lowp";
-                cursor += 4;
-                while (isspace((unsigned char)*cursor))
-                    cursor++;
-            } else if (startsWith(cursor, "mediump")) {
-                precision = " mediump";
-                cursor += 7;
-                while (isspace((unsigned char)*cursor))
-                    cursor++;
+        // Preprocessor lines are copied untouched.
+        if (cursor == glslCode || cursor[-1] == '\n') {
+            const char* q = cursor;
+            while (*q == ' ' || *q == '\t' || *q == '\r') q++;
+            if (*q == '#') {
+                const char* e = q;
+                while (*e && *e != '\n') e++;
+                if (*e == '\n') e++;
+                if (!ngg_out_append(&out, &len, &cap, cursor, (size_t)(e - cursor))) goto fail;
+                cursor = e;
+                continue;
             }
-
-            int i = 0;
-            while (isalnum((unsigned char)*cursor) || *cursor == '_') {
-                if (i < (int)sizeof(type) - 1) type[i++] = *cursor;
-                cursor++;
+        }
+        // Comments and quoted strings are copied verbatim so keywords inside
+        // them are never rewritten.
+        if (cursor[0] == '/' && cursor[1] == '/') {
+            const char* e = cursor;
+            while (*e && *e != '\n') e++;
+            if (*e == '\n') e++;
+            if (!ngg_out_append(&out, &len, &cap, cursor, (size_t)(e - cursor))) goto fail;
+            cursor = e;
+            continue;
+        }
+        if (cursor[0] == '/' && cursor[1] == '*') {
+            const char* e = cursor + 2;
+            while (*e && !(e[0] == '*' && e[1] == '/')) e++;
+            if (*e) e += 2;
+            if (!ngg_out_append(&out, &len, &cap, cursor, (size_t)(e - cursor))) goto fail;
+            cursor = e;
+            continue;
+        }
+        if (*cursor == '"') {
+            const char* e = cursor + 1;
+            while (*e && *e != '"') {
+                if (*e == '\\' && e[1]) e++;
+                e++;
             }
-            type[i] = '\0';
+            if (*e == '"') e++;
+            if (!ngg_out_append(&out, &len, &cap, cursor, (size_t)(e - cursor))) goto fail;
+            cursor = e;
+            continue;
+        }
 
-            while (isspace((unsigned char)*cursor))
-                cursor++;
+        int standalone = strncmp(cursor, "uniform", 7) == 0 &&
+                         (cursor == glslCode || !ngg_ident_char(cursor[-1])) && !ngg_ident_char(cursor[7]);
+        if (!standalone) {
+            if (!ngg_out_append(&out, &len, &cap, cursor, 1)) goto fail;
+            cursor++;
+            continue;
+        }
 
-            if (!precision) {
-                if (startsWith(cursor, "highp")) {
-                    precision = " highp";
-                    cursor += 5;
-                    while (isspace((unsigned char)*cursor))
-                        cursor++;
-                } else if (startsWith(cursor, "lowp")) {
-                    precision = " lowp";
-                    cursor += 4;
-                    while (isspace((unsigned char)*cursor))
-                        cursor++;
-                } else if (startsWith(cursor, "mediump")) {
-                    precision = " mediump";
-                    cursor += 7;
-                    while (isspace((unsigned char)*cursor))
-                        cursor++;
-                } else {
-                    precision = "";
-                }
-            }
+        // Parse one uniform declaration.
+        const char* decl_start = cursor;
+        const char* p = cursor + 7;
+        while (isspace((unsigned char)*p)) p++;
+        const char* precision = "";
+        const char* next = p;
+        if (ngg_match_precision(p, &precision, &next)) p = next;
 
-            while (isspace((unsigned char)*cursor))
-                cursor++;
+        int ti = 0;
+        while (ngg_ident_char(*p)) {
+            if (ti < (int)sizeof(type) - 1) type[ti++] = *p;
+            p++;
+        }
+        type[ti] = '\0';
+        while (isspace((unsigned char)*p)) p++;
+        if (!precision[0] && ngg_match_precision(p, &precision, &next)) p = next;
+        while (isspace((unsigned char)*p)) p++;
 
-            i = 0;
-            bool isArray = false;
-            while (isalnum((unsigned char)*cursor) || *cursor == '_' || *cursor == '[') {
-                if (*cursor == '[') {
-                    isArray = true;
+        // Interface/uniform block, empty type or malformed declaration: keep verbatim.
+        if (ti == 0 || *p == '{' || *p == ';') {
+            int depth = 0;
+            const char* e = p;
+            while (*e) {
+                if (*e == '{')
+                    depth++;
+                else if (*e == '}') {
+                    if (depth > 0) depth--;
+                } else if (*e == ';' && depth == 0) {
+                    e++;
                     break;
                 }
-                if (i < (int)sizeof(name) - 1) name[i++] = *cursor;
-                cursor++;
+                e++;
             }
-            name[i] = '\0';
+            if (!ngg_out_append(&out, &len, &cap, decl_start, (size_t)(e - decl_start))) goto fail;
+            cursor = e;
+            continue;
+        }
 
-            if (!isArray) {
-                while (isspace((unsigned char)*cursor))
-                    cursor++;
+        // Variable name (optionally with array suffix).
+        int ni = 0;
+        while (ngg_ident_char(*p) || *p == '[' || *p == ']') {
+            if (ni < (int)sizeof(name) - 1) name[ni++] = *p;
+            p++;
+        }
+        name[ni] = '\0';
+        while (isspace((unsigned char)*p)) p++;
 
-                initial_value[0] = '\0';
-                if (*cursor == '=') {
-                    cursor++;
-                    i = 0;
-                    while (*cursor && *cursor != ';' && i < (int)sizeof(initial_value) - 1) {
-                        initial_value[i++] = *cursor++;
-                    }
-                    initial_value[i] = '\0';
-                    trim(initial_value);
+        int has_init = (ni > 0 && *p == '=' && strchr(name, '[') == NULL);
+        if (!has_init) {
+            // Plain uniform, array or multi-declarator: keep declaration verbatim.
+            int depth = 0;
+            const char* e = p;
+            while (*e) {
+                if (*e == '(' || *e == '[')
+                    depth++;
+                else if ((*e == ')' || *e == ']') && depth > 0)
+                    depth--;
+                else if (*e == ';' && depth == 0) {
+                    e++;
+                    break;
                 }
-
-                if (*uniformCount >= 0) {
-                    strcpy(uniformVector[*uniformCount].variable, name);
-                    strcpy(uniformVector[*uniformCount].initial_value, initial_value);
-                    (*uniformCount)++;
-                }
-
-                while (*cursor && *cursor != ';')
-                    cursor++;
-                if (*cursor == ';') cursor++;
-
-                int spaceLeft = (int)(maxLength - modifiedCodeIndex);
-                int len = 0;
-                if (initial_value[0]) {
-                    len = snprintf(modifiedGlslCode + modifiedCodeIndex, spaceLeft, "uniform%s %s %s;", precision, type,
-                                   name);
-                } else {
-                    size_t length = (size_t)(cursor - cursor_start);
-                    if (length < (size_t)spaceLeft) {
-                        memcpy(modifiedGlslCode + modifiedCodeIndex, cursor_start, length);
-                        len = (int)length;
-                    } else {
-                        fprintf(stderr, "Error: Not enough space in buffer\n");
-                        free(modifiedGlslCode);
-                        return glslCode;
-                    }
-                }
-
-                if (len < 0 || len >= spaceLeft) {
-                    free(modifiedGlslCode);
-                    return glslCode;
-                }
-                modifiedCodeIndex += len;
-
-            } else {
-                while (isalnum((unsigned char)*cursor) || *cursor == '_' || *cursor == '[' || *cursor == ']') {
-                    if (i < (int)sizeof(name) - 1) name[i++] = *cursor;
-                    cursor++;
-                }
-                name[i] = '\0';
-                int spaceLeft = (int)(maxLength - modifiedCodeIndex);
-                int len = snprintf(modifiedGlslCode + modifiedCodeIndex, spaceLeft, "uniform%s %s %s;", precision, type,
-                                   name);
-                if (len < 0 || len >= spaceLeft) {
-                    free(modifiedGlslCode);
-                    return glslCode;
-                }
-                modifiedCodeIndex += len;
-
-                while (*cursor && *cursor != ';')
-                    cursor++;
-                if (*cursor == ';') cursor++;
+                e++;
             }
+            if (!ngg_out_append(&out, &len, &cap, decl_start, (size_t)(e - decl_start))) goto fail;
+            cursor = e;
+            continue;
+        }
 
+        // Declaration with initializer: remember the default value and drop
+        // the initializer from the emitted GLSL.
+        p++; // '='
+        while (isspace((unsigned char)*p)) p++;
+        int ii = 0, depth = 0, multi = 0;
+        while (*p) {
+            if (*p == '(' || *p == '[')
+                depth++;
+            else if ((*p == ')' || *p == ']') && depth > 0)
+                depth--;
+            else if (*p == ',' && depth == 0) {
+                multi = 1;
+            } else if (*p == ';' && depth == 0)
+                break;
+            if (ii < (int)sizeof(initial_value) - 1) initial_value[ii++] = *p;
+            p++;
+        }
+        initial_value[ii] = '\0';
+        trim(initial_value);
+        const char* e = p;
+        if (*e == ';') e++;
+        if (multi || initial_value[0] == '\0' || name[0] == '\0') {
+            // Multi-declarator or unusual initializer: keep it verbatim.
+            if (!ngg_out_append(&out, &len, &cap, decl_start, (size_t)(e - decl_start))) goto fail;
+            cursor = e;
+            continue;
+        }
+
+        if (count < MAX_UNIFORM_VARIABLE_NUMBER) {
+            uniform_declaration_s* u = &uniformVector[count];
+            snprintf(u->variable, sizeof(u->variable), "%s", name);
+            snprintf(u->initial_value, sizeof(u->initial_value), "%s", initial_value);
+            count++;
+        }
+        char decl[600];
+        int dl = snprintf(decl, sizeof(decl), "uniform%s %s %s;", precision, type, name);
+        if (dl > 0 && dl < (int)sizeof(decl)) {
+            if (!ngg_out_append(&out, &len, &cap, decl, (size_t)dl)) goto fail;
         } else {
-            modifiedGlslCode[modifiedCodeIndex++] = *cursor++;
+            if (!ngg_out_append(&out, &len, &cap, decl_start, (size_t)(e - decl_start))) goto fail;
         }
-
-        if (modifiedCodeIndex >= (int)maxLength - 1) {
-            maxLength *= 2;
-            char* tmp = (char*)realloc(modifiedGlslCode, maxLength);
-            if (!tmp) {
-                free(modifiedGlslCode);
-                return glslCode;
-            }
-            modifiedGlslCode = tmp;
-        }
+        cursor = e;
     }
 
-    modifiedGlslCode[modifiedCodeIndex] = '\0';
-    return modifiedGlslCode;
+    if (!ngg_out_append(&out, &len, &cap, "", 0)) goto fail;
+    if (count < MAX_UNIFORM_VARIABLE_NUMBER) {
+        uniformVector[count].variable[0] = '\0';
+        uniformVector[count].initial_value[0] = '\0';
+    }
+    *uniformCount = count;
+    return out;
+
+fail:
+    free(out);
+    for (int i = startCount; i < count && i < MAX_UNIFORM_VARIABLE_NUMBER; i++) {
+        uniformVector[i].variable[0] = '\0';
+        uniformVector[i].initial_value[0] = '\0';
+    }
+    *uniformCount = startCount;
+    return glslCode;
 }
 
 /**

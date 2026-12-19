@@ -285,6 +285,11 @@ void APIENTRY_GL4ES gl4es_glBufferData(GLenum target, GLsizeiptr size, const GLv
             buff->data = NULL;
         }
         if (!buff->data) buff->data = malloc(size ? size : 1);
+        if (!buff->data) {
+            buff->size = size;
+            errorShim(GL_OUT_OF_MEMORY);
+            return;
+        }
         buff->size = size;
         buff->usage = usage;
         DBG(SHUT_LOGD("\t buff->data = %p (size=%zd)\n", buff->data, size);)
@@ -312,7 +317,9 @@ void APIENTRY_GL4ES gl4es_glNamedBufferData(GLuint buffer, GLsizeiptr size, cons
     }
     if (buff->data) {
         free(buff->data);
+        buff->data = NULL;
     }
+    buff->no_mirror = 0;
     int go_real = 0;
     if ((buff->type == GL_ARRAY_BUFFER || buff->type == GL_ELEMENT_ARRAY_BUFFER) &&
         (usage == GL_STREAM_DRAW || usage == GL_STATIC_DRAW || usage == GL_DYNAMIC_DRAW) && globals4es.usevbo)
@@ -354,6 +361,10 @@ void APIENTRY_GL4ES gl4es_glNamedBufferData(GLuint buffer, GLsizeiptr size, cons
         buff->usage = usage;
         buff->data = malloc(size ? size : 1);
         buff->access = GL_READ_WRITE;
+        if (!buff->data) {
+            errorShim(GL_OUT_OF_MEMORY);
+            return;
+        }
         if (data) memcpy(buff->data, data, size);
     }
     // update binded VA
@@ -397,7 +408,7 @@ void APIENTRY_GL4ES gl4es_glBufferSubData(GLenum target, GLintptr offset, GLsize
         gles_glBufferSubData(target, offset, size, data);
     }
 
-    if (!buff->no_mirror) memcpy((char*)buff->data + offset, data, size);
+    if (!buff->no_mirror && buff->data) memcpy((char*)buff->data + offset, data, size);
     noerrorShim();
 }
 void APIENTRY_GL4ES gl4es_glNamedBufferSubData(GLuint buffer, GLintptr offset, GLsizeiptr size, const GLvoid* data) {
@@ -423,7 +434,7 @@ void APIENTRY_GL4ES gl4es_glNamedBufferSubData(GLuint buffer, GLintptr offset, G
         bindBuffer(buff->type, buff->real_buffer);
         gles_glBufferSubData(buff->type, offset, size, data);
     }
-    if (!buff->no_mirror) memcpy((char*)buff->data + offset, data, size);
+    if (!buff->no_mirror && buff->data) memcpy((char*)buff->data + offset, data, size);
     noerrorShim();
 }
 
@@ -562,6 +573,10 @@ void* APIENTRY_GL4ES gl4es_glMapBuffer(GLenum target, GLenum access) {
     }
     buff->access = access; // not used
     buffer_ensure_mirror(buff, access != GL_WRITE_ONLY);
+    if (!buff->data) {
+        errorShim(GL_OUT_OF_MEMORY);
+        return NULL;
+    }
     buff->mapped = 1;
     buff->ranged = 0;
     noerrorShim();
@@ -581,6 +596,10 @@ void* APIENTRY_GL4ES gl4es_glMapNamedBuffer(GLuint buffer, GLenum access) {
     }
     buff->access = access; // not used
     buffer_ensure_mirror(buff, access != GL_WRITE_ONLY);
+    if (!buff->data) {
+        errorShim(GL_OUT_OF_MEMORY);
+        return NULL;
+    }
     buff->mapped = 1;
     buff->ranged = 0;
     noerrorShim();
@@ -689,10 +708,19 @@ void APIENTRY_GL4ES gl4es_glGetBufferSubData(GLenum target, GLintptr offset, GLs
     }
     glbuffer_t* buff = getbuffer_buffer(target);
 
-    if (buff == NULL)
-        return; // Should generate an error!
-                // TODO, check parameter consistancie
+    if (buff == NULL) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
+    if (offset < 0 || size < 0 || offset + size > buff->size || !data) {
+        errorShim(GL_INVALID_VALUE);
+        return;
+    }
     buffer_ensure_mirror(buff, 1);
+    if (!buff->data) {
+        errorShim(GL_OUT_OF_MEMORY);
+        return;
+    }
     memcpy(data, (char*)buff->data + offset, size);
     noerrorShim();
 }
@@ -700,10 +728,19 @@ void APIENTRY_GL4ES gl4es_glGetNamedBufferSubData(GLuint buffer, GLintptr offset
     DBG(SHUT_LOGD("glGetNamedBufferSubData(%u, %p, %zi, %p)\n", buffer, (void*)offset, size, data);)
     glbuffer_t* buff = getbuffer_id(buffer);
 
-    if (buff == NULL)
-        return; // Should generate an error!
-                // TODO, check parameter consistancie
+    if (buff == NULL) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
+    if (offset < 0 || size < 0 || offset + size > buff->size || !data) {
+        errorShim(GL_INVALID_VALUE);
+        return;
+    }
     buffer_ensure_mirror(buff, 1);
+    if (!buff->data) {
+        errorShim(GL_OUT_OF_MEMORY);
+        return;
+    }
     memcpy(data, (char*)buff->data + offset, size);
     noerrorShim();
 }
@@ -757,10 +794,18 @@ void* APIENTRY_GL4ES gl4es_glMapBufferRange(GLenum target, GLintptr offset, GLsi
         errorShim(GL_INVALID_OPERATION);
         return NULL;
     }
+    if (offset < 0 || length <= 0 || offset + length > buff->size) {
+        errorShim(GL_INVALID_VALUE);
+        return NULL;
+    }
     buff->access = access;
     {
         int need_read = !(access & GL_MAP_INVALIDATE_BUFFER_BIT) && !(access & GL_MAP_INVALIDATE_RANGE_BIT);
         buffer_ensure_mirror(buff, need_read);
+    }
+    if (!buff->data) {
+        errorShim(GL_OUT_OF_MEMORY);
+        return NULL;
     }
     buff->mapped = 1;
     buff->ranged = 1;
@@ -789,6 +834,11 @@ void APIENTRY_GL4ES gl4es_glFlushMappedBufferRange(GLenum target, GLintptr offse
         errorShim(GL_INVALID_OPERATION);
         return;
     }
+    if (offset < 0 || length <= 0 || offset + length > buff->length || buff->offset + offset + length > buff->size ||
+        !buff->data) {
+        errorShim(GL_INVALID_VALUE);
+        return;
+    }
 
     // UBO FIX: Add GL_UNIFORM_BUFFER to the condition for flushing data.
     if (buff->real_buffer &&
@@ -808,6 +858,7 @@ void APIENTRY_GL4ES gl4es_glFlushMappedBufferRange(GLenum target, GLintptr offse
         gles_glBufferSubData(buff->type, buff->offset + offset, length,
                              (void*)((uintptr_t)buff->data + buff->offset + offset));
     }
+    noerrorShim();
 }
 
 void APIENTRY_GL4ES gl4es_glCopyBufferSubData(GLenum readTarget, GLenum writeTarget, GLintptr readOffset,
@@ -822,6 +873,11 @@ void APIENTRY_GL4ES gl4es_glCopyBufferSubData(GLenum readTarget, GLenum writeTar
         errorShim(GL_INVALID_VALUE);
         return;
     }
+    if (readOffset < 0 || writeOffset < 0 || size < 0 || readOffset + size > readbuff->size ||
+        writeOffset + size > writebuff->size) {
+        errorShim(GL_INVALID_VALUE);
+        return;
+    }
 
     if ((writebuff->ranged && !(writebuff->access & GL_MAP_PERSISTENT_BIT)) && readTarget != GL_COPY_READ_BUFFER) {
         errorShim(GL_INVALID_OPERATION);
@@ -830,6 +886,10 @@ void APIENTRY_GL4ES gl4es_glCopyBufferSubData(GLenum readTarget, GLenum writeTar
 
     buffer_ensure_mirror(readbuff, 1);
     buffer_ensure_mirror(writebuff, 1);
+    if (!readbuff->data || !writebuff->data) {
+        errorShim(GL_OUT_OF_MEMORY);
+        return;
+    }
     memcpy((char*)writebuff->data + writeOffset, (char*)readbuff->data + readOffset, size);
 
     if (writebuff->real_buffer &&
