@@ -77,7 +77,7 @@ class MainActivity : Activity() {
         }
 
         val kryptonTextView = MaterialTextView(this).apply {
-            text = "Krypton Wrapper"
+            text = "lightRenDererv1"
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineLarge)
             gravity = Gravity.CENTER
             setTypeface(typeface, Typeface.BOLD)
@@ -272,7 +272,7 @@ class MainActivity : Activity() {
             } else {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("权限请求")
-                    .setMessage("程序需要获取访问所有文件权限才能正常使用 Krypton Wrapper 设置功能。是否授予？")
+                    .setMessage("程序需要获取访问所有文件权限才能正常使用 lightRenDererv1 设置功能。是否授予？")
                     .setPositiveButton("是") { _: DialogInterface?, _: Int ->
                         val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
                         intent.data = Uri.parse("package:" + this.packageName)
@@ -331,7 +331,7 @@ class MainActivity : Activity() {
         if (!isVulkanSupported(context)) {
             AlertDialog.Builder(context)
                 .setTitle("警告")
-                .setMessage("检测到设备不支持 Vulkan! 这意味着此设备无法使用带有 ANGLE 的 Krypton Wrapper!\n\n您应当前往官网，下载\"NO-ANGLE\"版本。")
+                .setMessage("检测到设备不支持 Vulkan! 这意味着此设备无法使用带有 ANGLE 的 lightRenDererv1!\n\n您应当前往官网，下载\"NO-ANGLE\"版本。")
                 .setPositiveButton("前往官网") { _: DialogInterface?, _: Int ->
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl))
                     startActivity(intent)

@@ -18,9 +18,9 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = 45
-        versionName = "Release 0.4.5"
+        versionName = "lightRenDererv1"
 
-        manifestPlaceholders["des"] = "Krypton Wrapper (OpenGL 3.1+)"
+        manifestPlaceholders["des"] = "lightRenDererv1 (OpenGL 3.1+)"
         manifestPlaceholders["renderer"] = "NGGL4ES:libng_gl4es.so:libEGL.so"
         manifestPlaceholders["boatEnv"] = mutableMapOf<String, String>().apply {
             put("LIBGL_USE_MC_COLOR", "1")
@@ -55,7 +55,7 @@ android {
             isMinifyEnabled = false
         }
         configureEach {
-            resValue("string", "app_name", "Krypton Wrapper")
+            resValue("string", "app_name", "lightRenDererv1")
         }
     }
 
