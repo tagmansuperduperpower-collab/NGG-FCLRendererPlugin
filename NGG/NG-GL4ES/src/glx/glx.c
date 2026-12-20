@@ -3042,7 +3042,7 @@ const char* gl4es_glXGetClientString(Display* display, int name) {
     DBG(SHUT_LOGD("glXGetClientString(%p, %d)\n", display, name);)
     switch (name) {
     case GLX_VENDOR:
-        return "ptitSeb & BZLZHH"; // gl4es_glGetString(GL_VENDOR);
+        return "sham"; // gl4es_glGetString(GL_VENDOR);
     case GLX_VERSION:
         return "3.0"; // gl4es_glGetString(GL_VERSION);
     case GLX_EXTENSIONS:

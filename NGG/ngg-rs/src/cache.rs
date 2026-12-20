@@ -3,8 +3,9 @@
 //! Cache root selection (first writable):
 //!   1. NGG_CACHE_DIR
 //!   2. $HOME/.cache/ngg
-//!   3. /data/local/tmp/ngg-cache
-//!   4. /sdcard/NGG/ngg-cache
+//!   3. Android app private cache dir (/data/user/0/<pkg>/cache/ngg)
+//!   4. /data/local/tmp/ngg-cache
+//!   5. /sdcard/NGG/ngg-cache
 //!
 //! Files are written to a temporary name and renamed, so a killed process can
 //! never leave a half-written entry that later looks valid.
@@ -59,6 +60,16 @@ fn pick_root() -> Option<PathBuf> {
             }
         }
     }
+    // Android: the host app's private cache dir is always writable, even when
+    // HOME points somewhere read-only and shared storage is scoped.
+    for pkg in app_package_names() {
+        for base in ["/data/user/0", "/data/data"] {
+            let p = PathBuf::from(base).join(&pkg).join("cache").join("ngg");
+            if writable_dir(&p) {
+                return Some(p);
+            }
+        }
+    }
     for fallback in ["/data/local/tmp/ngg-cache", "/sdcard/NGG/ngg-cache"] {
         let p = PathBuf::from(fallback);
         if writable_dir(&p) {
@@ -66,6 +77,30 @@ fn pick_root() -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Package names this process could belong to, read from /proc/self/cmdline.
+/// Example: "com.example.launcher:game" -> "com.example.launcher".
+fn app_package_names() -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(raw) = fs::read("/proc/self/cmdline") else {
+        return out;
+    };
+    let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+    let Ok(cmd) = std::str::from_utf8(&raw[..end]) else {
+        return out;
+    };
+    let pkg = cmd.split(':').next().unwrap_or("");
+    if pkg.len() >= 3
+        && pkg.len() <= 128
+        && !pkg.starts_with('.')
+        && pkg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
+    {
+        out.push(pkg.to_string());
+    }
+    out
 }
 
 pub fn root() -> Option<&'static Path> {

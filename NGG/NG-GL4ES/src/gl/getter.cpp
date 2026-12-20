@@ -358,8 +358,7 @@ extern "C"
         return getBeforeThirdSpace(ESVersion);
     }
 
-    static std::string rendererString;
-    static std::string versionString;
+    // NGG: F3 only shows the fork name "sham" (see GL_VENDOR / GL_RENDERER).
     const GLubyte* APIENTRY_GL4ES gl4es_glGetString(GLenum name) {
         DBG(SHUT_LOGD("glGetString(%s)\n", PrintEnum(name));)
         if (!globals4es.esversion) set_es_version();
@@ -371,15 +370,9 @@ extern "C"
             BuildExtensionsList();
             return glstate->extensions;
         case GL_VENDOR:
-            return (GLubyte*)"ptitSeb & BZLZHH";
-        case GL_RENDERER: {
-            if (rendererString == std::string("")) {
-                const char* gpuName = getGpuName();
-                const char* glesName = getGLESName();
-                rendererString = std::string(gpuName) + " | " + std::string(glesName);
-            }
-            return (const GLubyte*)rendererString.c_str();
-        }
+            return (GLubyte*)"sham";
+        case GL_RENDERER:
+            return (GLubyte*)"sham";
         case GL_SHADING_LANGUAGE_VERSION:
             return (const GLubyte*)"4.50";
         case GL_PROGRAM_ERROR_STRING_ARB:

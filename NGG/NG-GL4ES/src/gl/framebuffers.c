@@ -260,6 +260,14 @@ void APIENTRY_GL4ES gl4es_glBindFramebuffer(GLenum target, GLuint framebuffer) {
         glstate->fbo.fbo_draw = fb;
     }
 
+    glframebuffer_t* prev_fb = (target == GL_READ_FRAMEBUFFER) ? glstate->fbo.fbo_read : glstate->fbo.fbo_draw;
+    if (prev_fb == fb && glstate->fbo.current_fb == fb && glstate->fbo.internal == 0) {
+        // NGG: this framebuffer is already bound on this target; skip the
+        // redundant driver bind and the synchronous glGetError probe.
+        noerrorShim();
+        return;
+    }
+
     if (target == GL_READ_FRAMEBUFFER) {
         glstate->fbo.fbo_read = fb;
         noerrorShim();
@@ -283,8 +291,10 @@ void APIENTRY_GL4ES gl4es_glBindFramebuffer(GLenum target, GLuint framebuffer) {
     glstate->fbo.current_fb = fb;
 
     gles_glBindFramebuffer(target, framebuffer);
-    GLenum err = gles_glGetError();
-    errorShim(err);
+    if (!globals4es.noerror) {
+        GLenum err = gles_glGetError();
+        errorShim(err);
+    }
 
     //    glstate->fbo.fb_status = (framebuffer==0)?GL_FRAMEBUFFER_COMPLETE:gles_glCheckFramebufferStatus(target);
 }
