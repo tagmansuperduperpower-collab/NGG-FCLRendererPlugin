@@ -1,14 +1,6 @@
 lightRenDererv1
 ====
 
-> [!NOTE]
-> 
-> The latest version:
-> 
-> **Release 0.4.5**
->
-> See [Releases](https://github.com/BZLZHH/NG-GL4ES/releases)
-
 **lightRenDererv1** is a fork of **Krypton Wrapper** *(aka NG-GL4ES)* by **BZLZHH**, which itself is a fork from [gl4es](https://github.com/ptitSeb/gl4es) and [gl4es-114-extra](https://github.com/PojavLauncherTeam/gl4es-114-extra).
 
 Original project by **BZLZHH** (and **ptitSeb** for gl4es). Fork made by **sham**. 
@@ -19,11 +11,6 @@ Features
 1. Capability to handle more advanced shaders;  
 2. Capability to run Minecraft in almost all versions;
 3. More advanced OpenGL features.
-
-Change Log
-===
-
-Please see [Releases](https://github.com/BZLZHH/NG-GL4ES/releases)
 
 Build
 ====

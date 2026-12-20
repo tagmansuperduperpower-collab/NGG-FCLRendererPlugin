@@ -14,6 +14,7 @@
 #include "samplers.h"
 #include "matrix.h"
 #include "ngg_gl32.h"
+#include "ngg_gl_compat.h"
 
 #include "../glx/hardext.h"
 
@@ -998,13 +999,13 @@ void* APIENTRY_GL4ES gl4es_GetProcAddress(const char* name) {
     _EXT(glVertexAttribDivisor);
     _ARB(glVertexAttribDivisor);
 
-    // stub non-squared matrix access
-    STUB(glUniformMatrix2x3fv);
-    STUB(glUniformMatrix3x2fv);
-    STUB(glUniformMatrix2x4fv);
-    STUB(glUniformMatrix4x2fv);
-    STUB(glUniformMatrix3x4fv);
-    STUB(glUniformMatrix4x3fv);
+    // non-squared matrix access
+    _EX(glUniformMatrix2x3fv);
+    _EX(glUniformMatrix3x2fv);
+    _EX(glUniformMatrix2x4fv);
+    _EX(glUniformMatrix4x2fv);
+    _EX(glUniformMatrix3x4fv);
+    _EX(glUniformMatrix4x3fv);
 
     // TexStorage
     _EX(glTexStorage1D);
@@ -1069,6 +1070,79 @@ void* APIENTRY_GL4ES gl4es_GetProcAddress(const char* name) {
     _EX(glGetSamplerParameteriv);
     _EX(glGetSamplerParameterIiv);
     _EX(glGetSamplerParameterIuiv);
+
+    // GL 3.0 - 3.3 compatibility entry points
+    _EX(glUniform1ui);
+    _EX(glUniform2ui);
+    _EX(glUniform3ui);
+    _EX(glUniform4ui);
+    _EX(glUniform1uiv);
+    _EX(glUniform2uiv);
+    _EX(glUniform3uiv);
+    _EX(glUniform4uiv);
+    _EX(glGetUniformuiv);
+    _EX(glVertexAttribI4bv);
+    _EX(glVertexAttribI4sv);
+    _EX(glVertexAttribI4ubv);
+    _EX(glVertexAttribI4usv);
+    _EX(glGetFragDataLocation);
+    _EX(glBeginConditionalRender);
+    _EX(glEndConditionalRender);
+    _EX(glTexParameterIiv);
+    _EX(glTexParameterIuiv);
+    _EX(glGetTexParameterIiv);
+    _EX(glGetTexParameterIuiv);
+    _EX(glColorMaski);
+    _EX(glGetBooleani_v);
+    _EX(glGetIntegeri_v);
+    _EX(glEnablei);
+    _EX(glDisablei);
+    _EX(glIsEnabledi);
+    _EX(glBeginTransformFeedback);
+    _EX(glEndTransformFeedback);
+    _EX(glTransformFeedbackVaryings);
+    _EX(glGetTransformFeedbackVarying);
+    _EX(glPrimitiveRestartIndex);
+    _EX(glGetUniformIndices);
+    _EX(glGetActiveUniformsiv);
+    _EX(glGetActiveUniformName);
+    _EX(glGetActiveUniformBlockiv);
+    _EX(glGetActiveUniformBlockName);
+    _EX(glGetBufferParameteri64v);
+    _EX(glProvokingVertex);
+    _EX(glTexImage2DMultisample);
+    _EX(glTexImage3DMultisample);
+    _EX(glGetMultisamplefv);
+    _EX(glSampleMaski);
+    _EX(glFramebufferTexture);
+    _EX(glGetInteger64v);
+    _EX(glGetInteger64i_v);
+    _EX(glTexCoordP1ui);
+    _EX(glTexCoordP2ui);
+    _EX(glTexCoordP3ui);
+    _EX(glTexCoordP4ui);
+    _EX(glTexCoordP1uiv);
+    _EX(glTexCoordP2uiv);
+    _EX(glTexCoordP3uiv);
+    _EX(glTexCoordP4uiv);
+    _EX(glMultiTexCoordP1ui);
+    _EX(glMultiTexCoordP2ui);
+    _EX(glMultiTexCoordP3ui);
+    _EX(glMultiTexCoordP4ui);
+    _EX(glMultiTexCoordP1uiv);
+    _EX(glMultiTexCoordP2uiv);
+    _EX(glMultiTexCoordP3uiv);
+    _EX(glMultiTexCoordP4uiv);
+    _EX(glNormalP3ui);
+    _EX(glNormalP3uiv);
+    _EX(glColorP3ui);
+    _EX(glColorP4ui);
+    _EX(glColorP3uiv);
+    _EX(glColorP4uiv);
+    _EX(glSecondaryColorP3ui);
+    _EX(glSecondaryColorP3uiv);
+    _EX(glBindFragDataLocationIndexed);
+    _EX(glGetFragDataIndex);
 
     // IPointer
     //_EX(glVertexAttribIPointer);

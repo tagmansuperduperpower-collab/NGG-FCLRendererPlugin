@@ -297,8 +297,12 @@ void initialize_gl4es() {
         break;
     default:
         // automatic GL version selection
-        globals4es.gl = (globals4es.es == 1) ? 15 : 31;
+        globals4es.gl = (globals4es.es == 1) ? 15 : ((globals4es.es < 3) ? 21 : 33);
         break;
+    }
+    if (globals4es.gl > 33) {
+        SHUT_LOGD("Requested GL %d.%d exceeds supported capability, clamping to 3.3", globals4es.gl / 10, globals4es.gl % 10);
+        globals4es.gl = 33;
     }
 
     SHUT_LOGD("Using GLES %s backend", (globals4es.es == 1) ? "1.1" : ((globals4es.es > 2) ? "3.x" : "2.0"));
@@ -451,37 +455,8 @@ void initialize_gl4es() {
 
     env(LIBGL_VABGRA, globals4es.vabgra, "Export GL_ARB_vertex_array_bgra extension");
 
-    // const char *env_version = GetEnvVar("LIBGL_VERSION");
-    bool env_version = false; // force it not to be modified
-
-    char* version_color = "";
-    if (globals4es.use_mc_color)
-        version_color =
-#if RELEASE == 1
-            "§b"
-#else
-            "§d"
-#endif
-            ;
-    if (env_version) {
-        SHUT_LOGD("Overide version string with \"%s\" (should be in the form of \"1.x\")", env_version);
-    }
-
-    if (env_version) {
-        snprintf(globals4es.version, 64,
-                 globals4es.use_mc_color == 1 ? "%s §alightRenDererv1 %s%s%d.%d.%d%s§r"
-                                              : "%s lightRenDererv1 %s%s%d.%d.%d%s",
-                 env_version, version_color, VERSION_TYPE, MAJOR, MINOR, REVISION, VERSION_SUFFIX);
-        SHUT_LOGD("Targeting OpenGL %s", env_version);
-    } else {
-        snprintf(globals4es.version, 64,
-                 globals4es.use_mc_color == 1 ? "%d.%d §alightRenDererv1 %s%s%d.%d.%d%s§r"
-                                              : "%d.%d lightRenDererv1 %s%s%d.%d.%d%s",
-                 globals4es.gl / 10, globals4es.gl % 10, version_color, VERSION_TYPE, MAJOR, MINOR, REVISION,
-                 VERSION_SUFFIX);
-        SHUT_LOGD("Targeting OpenGL %d.%d", globals4es.gl / 10, globals4es.gl % 10);
-    }
-
+    snprintf(globals4es.version, 64, "lightRenDererv1 3.1");
+    SHUT_LOGD("Target OpenGL %d.%d (capability ints)", globals4es.gl / 10, globals4es.gl % 10);
     SHUT_LOGD("Target OpenGL Version: %s", globals4es.version)
 
     if (hardext.srgb && IsEnvVarTrue("LIBGL_SRGB")) {

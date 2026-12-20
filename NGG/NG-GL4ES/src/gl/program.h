@@ -345,6 +345,7 @@ int gl4es_getProgramBinary(GLuint program, int* length, GLenum* format, void** b
 
 void GoUniformfv(program_t* glprogram, GLint location, int size, int count, const GLfloat* value);
 void GoUniformiv(program_t* glprogram, GLint location, int size, int count, const GLint* value);
+void GoUniformuiv(program_t* glprogram, GLint location, int size, int count, const GLuint* value);
 void GoUniformMatrix2fv(program_t* glprogram, GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
 void GoUniformMatrix3fv(program_t* glprogram, GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
 void GoUniformMatrix4fv(program_t* glprogram, GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);

@@ -47,15 +47,9 @@ NATIVE_FUNCTION_END_NO_RETURN(void, glGetSynciv, sync, pname, bufSize, length, v
 NATIVE_FUNCTION_HEAD(void, glDrawArraysIndirect, GLenum mode, const void* indirect)
 NATIVE_FUNCTION_END_NO_RETURN(void, glDrawArraysIndirect, mode, indirect)
 
-VISIBLE void glBindFragDataLocationIndexed(GLuint program, GLuint colorNumber, GLuint index, const char* name) {
-    LOAD_GLES3(glBindFragDataLocationIndexedEXT);
-    gles_glBindFragDataLocationIndexedEXT(program, colorNumber, index, name);
-}
-
-VISIBLE GLint glGetFragDataIndex(GLuint program, const char* name) {
-    LOAD_GLES3(glGetFragDataIndexEXT);
-    return gles_glGetFragDataIndexEXT(program, name);
-}
+// glBindFragDataLocationIndexed / glGetFragDataIndex are implemented with C
+// linkage in ngg_gl_compat.c so gl4es_GetProcAddress and the exported symbols
+// resolve to the same entry points.
 
 // VISIBLE void glBindFragDataLocation(GLuint program, GLuint colorNumber, const char *name) {
 //     LOAD_GLES3(glBindFragDataLocationEXT);

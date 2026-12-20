@@ -27,6 +27,15 @@ int uniformsize(GLenum type) {
     GO(T##_MAT2, t, 2 * 2);                                                                                            \
     GO(T##_MAT3, t, 3 * 3);                                                                                            \
     GO(T##_MAT4, t, 4 * 4);
+#define GOM_NM(T, t)                                                                                                   \
+    GO(T##_MAT2x3, t, 2 * 3);                                                                                          \
+    GO(T##_MAT3x2, t, 3 * 2);                                                                                          \
+    GO(T##_MAT2x4, t, 2 * 4);                                                                                          \
+    GO(T##_MAT4x2, t, 4 * 2);                                                                                          \
+    GO(T##_MAT3x4, t, 3 * 4);                                                                                          \
+    GO(T##_MAT4x3, t, 4 * 3);
+#define GOS(T)                                                                                                         \
+    GO(T, GLint, 1)
     switch (type) {
         // GLES2 types
         GOV(GL_FLOAT, GLfloat);
@@ -34,13 +43,31 @@ int uniformsize(GLenum type) {
         GOV(GL_UNSIGNED_INT, GLuint);
         GOV(GL_BOOL, /*GLboolean*/ GLint); // GLboolean is an unsigned char and is not suitable here
         GOM(GL_FLOAT, GLfloat);
-        GO(GL_SAMPLER_2D, GLint, 1);
-        GO(GL_SAMPLER_CUBE, GLint, 1);
-        GO(GL_SAMPLER_2D_SHADOW, GLint, 1);
-        GO(GL_SAMPLER_3D, GLint, 1);
+        GOM_NM(GL_FLOAT, GLfloat);
+        // Samplers are all stored as a single GLint location
+        GOS(GL_SAMPLER_2D);
+        GOS(GL_SAMPLER_3D);
+        GOS(GL_SAMPLER_CUBE);
+        GOS(GL_SAMPLER_2D_SHADOW);
+        GOS(GL_SAMPLER_2D_ARRAY);
+        GOS(GL_SAMPLER_2D_ARRAY_SHADOW);
+        GOS(GL_SAMPLER_CUBE_SHADOW);
+        GOS(GL_SAMPLER_2D_MULTISAMPLE);
+        GOS(GL_SAMPLER_2D_MULTISAMPLE_ARRAY);
+        GOS(GL_SAMPLER_BUFFER);
+        GOS(GL_INT_SAMPLER_2D);
+        GOS(GL_INT_SAMPLER_3D);
+        GOS(GL_INT_SAMPLER_CUBE);
+        GOS(GL_INT_SAMPLER_2D_ARRAY);
+        GOS(GL_UNSIGNED_INT_SAMPLER_2D);
+        GOS(GL_UNSIGNED_INT_SAMPLER_3D);
+        GOS(GL_UNSIGNED_INT_SAMPLER_CUBE);
+        GOS(GL_UNSIGNED_INT_SAMPLER_2D_ARRAY);
         // Need other types?
     }
     return 0;
+#undef GOS
+#undef GOM_NM
 #undef GOM
 #undef GOV
 #undef GO
@@ -55,6 +82,12 @@ int is_uniform_float(GLenum type) {
     case GL_FLOAT_MAT2:
     case GL_FLOAT_MAT3:
     case GL_FLOAT_MAT4:
+    case GL_FLOAT_MAT2x3:
+    case GL_FLOAT_MAT3x2:
+    case GL_FLOAT_MAT2x4:
+    case GL_FLOAT_MAT4x2:
+    case GL_FLOAT_MAT3x4:
+    case GL_FLOAT_MAT4x3:
         return 1;
     }
     return 0;
@@ -74,9 +107,23 @@ int is_uniform_int(GLenum type) {
     case GL_BOOL_VEC3:
     case GL_BOOL_VEC4:
     case GL_SAMPLER_2D:
+    case GL_SAMPLER_3D:
     case GL_SAMPLER_CUBE:
     case GL_SAMPLER_2D_SHADOW:
-    case GL_SAMPLER_3D:
+    case GL_SAMPLER_2D_ARRAY:
+    case GL_SAMPLER_2D_ARRAY_SHADOW:
+    case GL_SAMPLER_CUBE_SHADOW:
+    case GL_SAMPLER_2D_MULTISAMPLE:
+    case GL_SAMPLER_2D_MULTISAMPLE_ARRAY:
+    case GL_SAMPLER_BUFFER:
+    case GL_INT_SAMPLER_2D:
+    case GL_INT_SAMPLER_3D:
+    case GL_INT_SAMPLER_CUBE:
+    case GL_INT_SAMPLER_2D_ARRAY:
+    case GL_UNSIGNED_INT_SAMPLER_2D:
+    case GL_UNSIGNED_INT_SAMPLER_3D:
+    case GL_UNSIGNED_INT_SAMPLER_CUBE:
+    case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY:
         return 1;
     }
     return 0;
@@ -86,6 +133,12 @@ int is_uniform_matrix(GLenum type) {
     case GL_FLOAT_MAT2:
     case GL_FLOAT_MAT3:
     case GL_FLOAT_MAT4:
+    case GL_FLOAT_MAT2x3:
+    case GL_FLOAT_MAT3x2:
+    case GL_FLOAT_MAT2x4:
+    case GL_FLOAT_MAT4x2:
+    case GL_FLOAT_MAT3x4:
+    case GL_FLOAT_MAT4x3:
         return 1;
     }
     return 0;
@@ -99,9 +152,23 @@ int n_uniform(GLenum type) {
     case GL_UNSIGNED_INT:
     case GL_BOOL:
     case GL_SAMPLER_2D:
+    case GL_SAMPLER_3D:
     case GL_SAMPLER_CUBE:
     case GL_SAMPLER_2D_SHADOW:
-    case GL_SAMPLER_3D:
+    case GL_SAMPLER_2D_ARRAY:
+    case GL_SAMPLER_2D_ARRAY_SHADOW:
+    case GL_SAMPLER_CUBE_SHADOW:
+    case GL_SAMPLER_2D_MULTISAMPLE:
+    case GL_SAMPLER_2D_MULTISAMPLE_ARRAY:
+    case GL_SAMPLER_BUFFER:
+    case GL_INT_SAMPLER_2D:
+    case GL_INT_SAMPLER_3D:
+    case GL_INT_SAMPLER_CUBE:
+    case GL_INT_SAMPLER_2D_ARRAY:
+    case GL_UNSIGNED_INT_SAMPLER_2D:
+    case GL_UNSIGNED_INT_SAMPLER_3D:
+    case GL_UNSIGNED_INT_SAMPLER_CUBE:
+    case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY:
         return 1;
     case GL_FLOAT_VEC2:
     case GL_INT_VEC2:
@@ -178,6 +245,28 @@ void APIENTRY_GL4ES gl4es_glGetUniformiv(GLuint program, GLint location, GLint* 
         GLfloat* fl = (GLfloat*)((char*)glprogram->cache.cache + offs);
         for (int i = 0; i < n; i++)
             params[i] = fl[i]; // is this correct? float -> int without adjustment?
+        noerrorShim();
+        return;
+    }
+    errorShim(GL_INVALID_VALUE);
+}
+
+void APIENTRY_GL4ES gl4es_glGetUniformuiv(GLuint program, GLint location, GLuint* params) {
+    DBG(SHUT_LOGD("glGetUniformuiv(%d, %d, %p)\n", program, location, params);)
+    FLUSH_BEGINEND;
+    CHECK_PROGRAM(void, program);
+
+    uniform_t* gluniform = ngg_uniform_at(glprogram, location);
+    if (gluniform) {
+        if (is_uniform_int(gluniform->type)) {
+            memcpy(params, (char*)glprogram->cache.cache + gluniform->cache_offs, gluniform->cache_size);
+            noerrorShim();
+            return;
+        }
+        int n = gluniform->cache_size / sizeof(GLfloat);
+        GLfloat* fl = (GLfloat*)((char*)glprogram->cache.cache + gluniform->cache_offs);
+        for (int i = 0; i < n; i++)
+            params[i] = (GLuint)fl[i];
         noerrorShim();
         return;
     }
@@ -289,6 +378,144 @@ void GoUniformiv(program_t* glprogram, GLint location, int size, int count, cons
         errorGL();
     } else
         errorShim(GL_INVALID_OPERATION); // no GLLS hardware
+}
+
+void GoUniformuiv(program_t* glprogram, GLint location, int size, int count, const GLuint* value) {
+    DBG(SHUT_LOGD("GoUniformuiv(%p[%d], %d, %d, %d, %p)\n", glprogram, glprogram->id, location, size, count, value);)
+    if (location == -1) {
+        noerrorShim();
+        return;
+    }
+    if (count < 0) {
+        errorShim(GL_INVALID_VALUE);
+        return;
+    }
+    uniform_t* m = ngg_uniform_at(glprogram, location);
+    if (!m) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
+    if (size != n_uniform(m->type) || !is_uniform_int(m->type) || count > m->size) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
+    int rsize = sizeof(GLuint) * size * count;
+    if (memcmp((char*)glprogram->cache.cache + m->cache_offs, value, rsize) == 0) {
+        noerrorShim();
+        return;
+    }
+    memcpy((char*)glprogram->cache.cache + m->cache_offs, value, rsize);
+    static void* procs[4] = {NULL, NULL, NULL, NULL};
+    static int tried = 0;
+    if (!tried) {
+        tried = 1;
+        if (gles) {
+            procs[0] = proc_address(gles, "glUniform1uiv");
+            procs[1] = proc_address(gles, "glUniform2uiv");
+            procs[2] = proc_address(gles, "glUniform3uiv");
+            procs[3] = proc_address(gles, "glUniform4uiv");
+        }
+    }
+    typedef void (*PFN)(GLint, GLsizei, const GLuint*);
+    PFN fn = (size >= 1 && size <= 4) ? (PFN)procs[size - 1] : NULL;
+    if (fn) {
+        fn(m->id, count, value);
+        errorGL();
+    } else
+        errorShim(GL_INVALID_OPERATION);
+}
+
+// GL 2.1 non-square matrices. The cache keeps the column-major layout that
+// the driver expects, so transposed input is converted once before upload.
+static void ngg_go_uniform_matrix_nm(program_t* glprogram, GLint location, int cols, int rows, GLsizei count,
+                                     GLboolean transpose, const GLfloat* value) {
+    if (location == -1) {
+        noerrorShim();
+        return;
+    }
+    if (count < 0) {
+        errorShim(GL_INVALID_VALUE);
+        return;
+    }
+    uniform_t* m = ngg_uniform_at(glprogram, location);
+    if (!m) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
+    GLenum type = 0;
+    const char* procname = NULL;
+    if (cols == 2 && rows == 3) {
+        type = GL_FLOAT_MAT2x3;
+        procname = "glUniformMatrix2x3fv";
+    } else if (cols == 3 && rows == 2) {
+        type = GL_FLOAT_MAT3x2;
+        procname = "glUniformMatrix3x2fv";
+    } else if (cols == 2 && rows == 4) {
+        type = GL_FLOAT_MAT2x4;
+        procname = "glUniformMatrix2x4fv";
+    } else if (cols == 4 && rows == 2) {
+        type = GL_FLOAT_MAT4x2;
+        procname = "glUniformMatrix4x2fv";
+    } else if (cols == 3 && rows == 4) {
+        type = GL_FLOAT_MAT3x4;
+        procname = "glUniformMatrix3x4fv";
+    } else if (cols == 4 && rows == 3) {
+        type = GL_FLOAT_MAT4x3;
+        procname = "glUniformMatrix4x3fv";
+    }
+    if (!procname || m->type != type || count > m->size) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
+    int n = cols * rows;
+    GLfloat stackbuf[12];
+    GLfloat* v = (GLfloat*)value;
+    if (transpose) {
+        GLfloat* tmp = (count == 1) ? stackbuf : (GLfloat*)malloc((size_t)n * count * sizeof(GLfloat));
+        if (!tmp) {
+            errorShim(GL_OUT_OF_MEMORY);
+            return;
+        }
+        for (int k = 0; k < count; k++) {
+            const GLfloat* src = value + (size_t)k * n;
+            GLfloat* dst = tmp + (size_t)k * n;
+            for (int c = 0; c < cols; c++)
+                for (int r = 0; r < rows; r++) dst[c * rows + r] = src[r * cols + c];
+        }
+        v = tmp;
+    }
+    int rsize = sizeof(GLfloat) * n * count;
+    if (memcmp((char*)glprogram->cache.cache + m->cache_offs, v, rsize) != 0) {
+        memcpy((char*)glprogram->cache.cache + m->cache_offs, v, rsize);
+        static void* procs[6] = {NULL, NULL, NULL, NULL, NULL, NULL};
+        static int tried = 0;
+        if (!tried) {
+            tried = 1;
+            if (gles) {
+                procs[0] = proc_address(gles, "glUniformMatrix2x3fv");
+                procs[1] = proc_address(gles, "glUniformMatrix3x2fv");
+                procs[2] = proc_address(gles, "glUniformMatrix2x4fv");
+                procs[3] = proc_address(gles, "glUniformMatrix4x2fv");
+                procs[4] = proc_address(gles, "glUniformMatrix3x4fv");
+                procs[5] = proc_address(gles, "glUniformMatrix4x3fv");
+            }
+        }
+        int idx = (cols == 2 && rows == 3)   ? 0
+                  : (cols == 3 && rows == 2) ? 1
+                  : (cols == 2 && rows == 4) ? 2
+                  : (cols == 4 && rows == 2) ? 3
+                  : (cols == 3 && rows == 4) ? 4
+                                             : 5;
+        typedef void (*PFN)(GLint, GLsizei, GLboolean, const GLfloat*);
+        PFN fn = (PFN)procs[idx];
+        if (fn) {
+            fn(m->id, count, GL_FALSE, v);
+            errorGL();
+        } else
+            errorShim(GL_INVALID_OPERATION);
+    } else
+        noerrorShim();
+    if (transpose && v != value && v != stackbuf) free(v);
 }
 
 void APIENTRY_GL4ES gl4es_glUniform1f(GLint location, GLfloat v0) {
@@ -422,6 +649,60 @@ void APIENTRY_GL4ES gl4es_glUniform4iv(GLint location, GLsizei count, const GLin
     CHECK_PROGRAM(void, program);
     APPLY_PROGRAM(program, glprogram);
     GoUniformiv(glprogram, location, 4, count, value);
+}
+
+// GL 3.0 unsigned integer uniforms. Stored through the same cache as the
+// signed variants; GLES3 takes GLuint natively.
+void APIENTRY_GL4ES gl4es_glUniform1ui(GLint location, GLuint v0) {
+    GLuint program = glstate->glsl->program;
+    CHECK_PROGRAM(void, program);
+    APPLY_PROGRAM(program, glprogram);
+    GoUniformuiv(glprogram, location, 1, 1, &v0);
+}
+void APIENTRY_GL4ES gl4es_glUniform2ui(GLint location, GLuint v0, GLuint v1) {
+    GLuint v[2] = {v0, v1};
+    GLuint program = glstate->glsl->program;
+    CHECK_PROGRAM(void, program);
+    APPLY_PROGRAM(program, glprogram);
+    GoUniformuiv(glprogram, location, 2, 1, v);
+}
+void APIENTRY_GL4ES gl4es_glUniform3ui(GLint location, GLuint v0, GLuint v1, GLuint v2) {
+    GLuint v[3] = {v0, v1, v2};
+    GLuint program = glstate->glsl->program;
+    CHECK_PROGRAM(void, program);
+    APPLY_PROGRAM(program, glprogram);
+    GoUniformuiv(glprogram, location, 3, 1, v);
+}
+void APIENTRY_GL4ES gl4es_glUniform4ui(GLint location, GLuint v0, GLuint v1, GLuint v2, GLuint v3) {
+    GLuint v[4] = {v0, v1, v2, v3};
+    GLuint program = glstate->glsl->program;
+    CHECK_PROGRAM(void, program);
+    APPLY_PROGRAM(program, glprogram);
+    GoUniformuiv(glprogram, location, 4, 1, v);
+}
+void APIENTRY_GL4ES gl4es_glUniform1uiv(GLint location, GLsizei count, const GLuint* value) {
+    GLuint program = glstate->glsl->program;
+    CHECK_PROGRAM(void, program);
+    APPLY_PROGRAM(program, glprogram);
+    GoUniformuiv(glprogram, location, 1, count, value);
+}
+void APIENTRY_GL4ES gl4es_glUniform2uiv(GLint location, GLsizei count, const GLuint* value) {
+    GLuint program = glstate->glsl->program;
+    CHECK_PROGRAM(void, program);
+    APPLY_PROGRAM(program, glprogram);
+    GoUniformuiv(glprogram, location, 2, count, value);
+}
+void APIENTRY_GL4ES gl4es_glUniform3uiv(GLint location, GLsizei count, const GLuint* value) {
+    GLuint program = glstate->glsl->program;
+    CHECK_PROGRAM(void, program);
+    APPLY_PROGRAM(program, glprogram);
+    GoUniformuiv(glprogram, location, 3, count, value);
+}
+void APIENTRY_GL4ES gl4es_glUniform4uiv(GLint location, GLsizei count, const GLuint* value) {
+    GLuint program = glstate->glsl->program;
+    CHECK_PROGRAM(void, program);
+    APPLY_PROGRAM(program, glprogram);
+    GoUniformuiv(glprogram, location, 4, count, value);
 }
 
 void APIENTRY_GL4ES gl4es_glUniformMatrix2fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value) {
@@ -680,6 +961,23 @@ void APIENTRY_GL4ES gl4es_glUniformMatrix4fv(GLint location, GLsizei count, GLbo
     APPLY_PROGRAM(program, glprogram);
     GoUniformMatrix4fv(glprogram, location, count, transpose, value);
 }
+
+// GL 2.1 non-square matrix uniforms.
+#define NGG_MATRIX_NM_ENTRY(NAME, COLS, ROWS)                                                                          \
+    void APIENTRY_GL4ES gl4es_##NAME(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value) {       \
+        GLuint program = glstate->glsl->program;                                                                       \
+        CHECK_PROGRAM(void, program);                                                                                  \
+        APPLY_PROGRAM(program, glprogram);                                                                             \
+        ngg_go_uniform_matrix_nm(glprogram, location, COLS, ROWS, count, transpose, value);                            \
+    }
+NGG_MATRIX_NM_ENTRY(glUniformMatrix2x3fv, 2, 3)
+NGG_MATRIX_NM_ENTRY(glUniformMatrix3x2fv, 3, 2)
+NGG_MATRIX_NM_ENTRY(glUniformMatrix2x4fv, 2, 4)
+NGG_MATRIX_NM_ENTRY(glUniformMatrix4x2fv, 4, 2)
+NGG_MATRIX_NM_ENTRY(glUniformMatrix3x4fv, 3, 4)
+NGG_MATRIX_NM_ENTRY(glUniformMatrix4x3fv, 4, 3)
+#undef NGG_MATRIX_NM_ENTRY
+
 void APIENTRY_GL4ES gl4es_glProgramUniformMatrix4fv(GLuint program, GLint location, GLsizei count, GLboolean transpose,
                                                     const GLfloat* value) {
     DBG(SHUT_LOGD("glUniformMatrix4fv(%d, %d, %d, %p) p=>(%f, %f, %f, %f, %f...)\n", location, count, transpose, value,
@@ -790,6 +1088,21 @@ AliasExport(void, glUniform4iv, , (GLint location, GLsizei count, const GLint* v
 AliasExport(void, glUniformMatrix2fv, , (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value));
 AliasExport(void, glUniformMatrix3fv, , (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value));
 AliasExport(void, glUniformMatrix4fv, , (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value));
+AliasExport(void, glUniform1ui, , (GLint location, GLuint v0));
+AliasExport(void, glUniform2ui, , (GLint location, GLuint v0, GLuint v1));
+AliasExport(void, glUniform3ui, , (GLint location, GLuint v0, GLuint v1, GLuint v2));
+AliasExport(void, glUniform4ui, , (GLint location, GLuint v0, GLuint v1, GLuint v2, GLuint v3));
+AliasExport(void, glUniform1uiv, , (GLint location, GLsizei count, const GLuint* value));
+AliasExport(void, glUniform2uiv, , (GLint location, GLsizei count, const GLuint* value));
+AliasExport(void, glUniform3uiv, , (GLint location, GLsizei count, const GLuint* value));
+AliasExport(void, glUniform4uiv, , (GLint location, GLsizei count, const GLuint* value));
+AliasExport(void, glUniformMatrix2x3fv, , (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value));
+AliasExport(void, glUniformMatrix3x2fv, , (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value));
+AliasExport(void, glUniformMatrix2x4fv, , (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value));
+AliasExport(void, glUniformMatrix4x2fv, , (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value));
+AliasExport(void, glUniformMatrix3x4fv, , (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value));
+AliasExport(void, glUniformMatrix4x3fv, , (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value));
+AliasExport(void, glGetUniformuiv, , (GLuint program, GLint location, GLuint* params));
 
 // ============ GL_ARB_shader_objects ================
 

@@ -10,6 +10,7 @@ extern "C" {
 
 #define GL_MAJOR_VERSION            0x821B
 #define GL_MINOR_VERSION            0x821C
+#define GL_CONTEXT_FLAGS            0x821E
 #define GL_DOUBLEBUFFER				0x0C32
 /* texture mapping */
 #define GL_TEXTURE_ENV              0x2300

@@ -34,6 +34,25 @@ void APIENTRY_GL4ES gl4es_glUniformMatrix2fv(GLint location, GLsizei count, GLbo
 void APIENTRY_GL4ES gl4es_glUniformMatrix3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value);
 void APIENTRY_GL4ES gl4es_glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value);
 
+// GL 3.0 unsigned integer uniforms
+void APIENTRY_GL4ES gl4es_glGetUniformuiv(GLuint program, GLint location, GLuint *params);
+void APIENTRY_GL4ES gl4es_glUniform1ui(GLint location, GLuint v0);
+void APIENTRY_GL4ES gl4es_glUniform2ui(GLint location, GLuint v0, GLuint v1);
+void APIENTRY_GL4ES gl4es_glUniform3ui(GLint location, GLuint v0, GLuint v1, GLuint v2);
+void APIENTRY_GL4ES gl4es_glUniform4ui(GLint location, GLuint v0, GLuint v1, GLuint v2, GLuint v3);
+void APIENTRY_GL4ES gl4es_glUniform1uiv(GLint location, GLsizei count, const GLuint *value);
+void APIENTRY_GL4ES gl4es_glUniform2uiv(GLint location, GLsizei count, const GLuint *value);
+void APIENTRY_GL4ES gl4es_glUniform3uiv(GLint location, GLsizei count, const GLuint *value);
+void APIENTRY_GL4ES gl4es_glUniform4uiv(GLint location, GLsizei count, const GLuint *value);
+
+// GL 2.1 non-square matrices
+void APIENTRY_GL4ES gl4es_glUniformMatrix2x3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value);
+void APIENTRY_GL4ES gl4es_glUniformMatrix3x2fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value);
+void APIENTRY_GL4ES gl4es_glUniformMatrix2x4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value);
+void APIENTRY_GL4ES gl4es_glUniformMatrix4x2fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value);
+void APIENTRY_GL4ES gl4es_glUniformMatrix3x4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value);
+void APIENTRY_GL4ES gl4es_glUniformMatrix4x3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value);
+
 // ========== GL_ARB_shader_objects ==============
 GLvoid APIENTRY_GL4ES glUniform1fARB(GLint location, GLfloat v0);
 GLvoid APIENTRY_GL4ES glUniform2fARB(GLint location, GLfloat v0, GLfloat v1);

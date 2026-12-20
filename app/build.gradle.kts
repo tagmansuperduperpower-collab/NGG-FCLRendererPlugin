@@ -20,11 +20,10 @@ android {
         versionCode = 45
         versionName = "lightRenDererv1"
 
-        manifestPlaceholders["des"] = "lightRenDererv1 (OpenGL 3.1+)"
+        manifestPlaceholders["des"] = "lightRenDererv1"
         manifestPlaceholders["renderer"] = "NGGL4ES:libng_gl4es.so:libEGL.so"
         manifestPlaceholders["boatEnv"] = mutableMapOf<String, String>().apply {
-            put("LIBGL_USE_MC_COLOR", "1")
-            put("LIBGL_GL", "31")
+            put("LIBGL_GL", "33")
             put("LIBGL_ES", "3")
             put("LIBGL_NORMALIZE", "1")
             put("LIBGL_NOERROR", "1")

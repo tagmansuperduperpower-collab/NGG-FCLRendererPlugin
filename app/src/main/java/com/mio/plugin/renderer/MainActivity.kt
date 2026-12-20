@@ -36,7 +36,7 @@ import androidx.core.graphics.ColorUtils
 
 class MainActivity : Activity() {
     private val websiteUrl = "https://ng-gl4es.bzlzhh.top"
-    private val markdownFileUrl = "https://raw.githubusercontent.com/BZLZHH/NG-GL4ES/main/README.md"
+    private val markdownFileUrl = "https://raw.githubusercontent.com/tagmansuperduperpower-collab/NGG-FCLRendererPlugin/main/NGG/NG-GL4ES/README.md"
     
     private val REQUEST_CODE_PERMISSION = 0x00099
     private val REQUEST_CODE = 12
@@ -147,7 +147,7 @@ class MainActivity : Activity() {
         horizontalInnerLayout.addView(settingText2.apply { setPadding(8.dpToPx(),0,0,0) })
 
         val angleDisabledHint = MaterialTextView(this).apply {
-            text = "ANGLE is disabled in this version and may be fixed later"
+            text = "ANGLE is disabled in this build"
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
             setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
             gravity = Gravity.CENTER

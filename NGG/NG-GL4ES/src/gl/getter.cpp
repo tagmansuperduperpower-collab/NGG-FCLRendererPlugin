@@ -366,35 +366,7 @@ extern "C"
         errorShim(GL_NO_ERROR);
         switch (name) {
         case GL_VERSION:
-            // return (GLubyte *)globals4es.version;
-            if (versionString.empty()) {
-                int use_mc_color = ReturnEnvVarInt("LIBGL_USE_MC_COLOR");
-                std::ostringstream version_builder;
-                version_builder << (globals4es.gl / 10) << "." << (globals4es.gl % 10);
-
-                if (use_mc_color == 1) {
-                    version_builder << " §a"
-#if RELEASE == 1
-                                    << "lightRenDererv1 §b"
-#else
-                                    << "lightRenDererv1 §d"
-#endif
-                                    << VERSION_TYPE;
-                } else {
-                    version_builder << " lightRenDererv1 " << VERSION_TYPE;
-                }
-
-                version_builder << MAJOR << "." << MINOR << "." << REVISION << VERSION_SUFFIX;
-
-                if (use_mc_color == 1) {
-                    version_builder << "§r";
-                }
-
-                versionString = version_builder.str();
-            }
-
-            DBG(SHUT_LOGD("glGetString(GL_VERSION) -> %s", versionString.c_str()))
-            return (GLubyte*)versionString.c_str();
+            return (const GLubyte*)"lightRenDererv1 3.1";
         case GL_EXTENSIONS:
             BuildExtensionsList();
             return glstate->extensions;
@@ -409,7 +381,7 @@ extern "C"
             return (const GLubyte*)rendererString.c_str();
         }
         case GL_SHADING_LANGUAGE_VERSION:
-            return (GLubyte*)"4.50 lightRenDererv1 with glslang and SPIRV-Cross";
+            return (const GLubyte*)"4.50";
         case GL_PROGRAM_ERROR_STRING_ARB:
             return (GLubyte*)glstate->glsl->error_msg;
         default:
@@ -432,6 +404,9 @@ extern "C"
             break;
         case GL_MINOR_VERSION:
             *params = globals4es.gl % 10;
+            break;
+        case GL_CONTEXT_FLAGS:
+            *params = 0; // not a forward-compatible context
             break;
         case GL_DOUBLEBUFFER:
             *params = 1; // Fake double buffering...
