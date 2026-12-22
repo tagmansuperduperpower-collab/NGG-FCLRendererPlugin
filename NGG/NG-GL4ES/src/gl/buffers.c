@@ -152,6 +152,18 @@ void APIENTRY_GL4ES gl4es_glGenBuffers(GLsizei n, GLuint* buffers) {
 
 void APIENTRY_GL4ES gl4es_glBindBuffer(GLenum target, GLuint buffer) {
     DBG(SHUT_LOGD("glBindBuffer(%s, %u)\n", PrintEnum(target), buffer);)
+    if (!buffer_target(target)) {
+        errorShim(GL_INVALID_ENUM);
+        return;
+    }
+    // NGG: binding the buffer that is already bound to this target is a no-op.
+    if (buffer != 0) {
+        glbuffer_t* cur = getbuffer_buffer(target);
+        if (cur && cur->buffer == buffer && cur->type == target) {
+            noerrorShim();
+            return;
+        }
+    }
     // this flush is probably not needed as long as real VBO are not used
     FLUSH_BEGINEND;
 
@@ -221,8 +233,8 @@ void buffer_ensure_mirror(glbuffer_t* buff, int need_read) {
 }
 
 static int ngg_can_skip_mirror(GLenum target, int go_real) {
-    return ngg_rust_enabled() && go_real && target == GL_ARRAY_BUFFER && hardext.esversion >= 3 &&
-           !glstate->list.compiling;
+    return ngg_rust_enabled() && go_real && (target == GL_ARRAY_BUFFER || target == GL_ELEMENT_ARRAY_BUFFER) &&
+           hardext.esversion >= 3 && !glstate->list.compiling;
 }
 
 void APIENTRY_GL4ES gl4es_glBufferData(GLenum target, GLsizeiptr size, const GLvoid* data, GLenum usage) {

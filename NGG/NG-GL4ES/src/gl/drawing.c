@@ -1,5 +1,6 @@
 #include "../glx/hardext.h"
 #include "array.h"
+#include "buffers.h"
 #include "gl4es.h"
 #include "enum_info.h"
 #include "fpe.h"
@@ -17,6 +18,15 @@
 #else
 #define DBG(a)
 #endif
+
+// NGG: element buffers may live only in a real VBO (no CPU mirror). Any path
+// that needs to read indices on the CPU asks for the lazy mirror first.
+static const void* ngg_elements_ptr(const void* indices) {
+    glbuffer_t* eb = glstate->vao->elements;
+    if (!eb) return indices;
+    if (eb->no_mirror) buffer_ensure_mirror(eb, 1);
+    return (const void*)((const char*)eb->data + (uintptr_t)indices);
+}
 
 static GLboolean is_cache_compatible(GLsizei count) {
 #define T2(AA, A, B)                                                                                                   \
@@ -500,6 +510,8 @@ void APIENTRY_GL4ES gl4es_glDrawRangeElements(GLenum mode, GLuint start, GLuint 
 
     bool compiling = (glstate->list.active);
     bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
 
     // BATCH Mode
     if (!compiling) {
@@ -518,15 +530,13 @@ void APIENTRY_GL4ES gl4es_glDrawRangeElements(GLenum mode, GLuint start, GLuint 
         !((type == GL_UNSIGNED_SHORT) || (!compiling && !intercept && type == GL_UNSIGNED_INT && hardext.elementuint));
     if (need_free) {
         sindices = copy_gl_array(
-            (glstate->vao->elements) ? (void*)((char*)glstate->vao->elements->data + (uintptr_t)indices) : indices,
+            ngg_elements_ptr(indices),
             type, 1, 0, GL_UNSIGNED_SHORT, 1, 0, count, NULL);
     } else {
         if (type == GL_UNSIGNED_INT)
-            iindices = (glstate->vao->elements) ? ((void*)((char*)glstate->vao->elements->data + (uintptr_t)indices))
-                                                : (GLvoid*)indices;
+            iindices = ngg_elements_ptr(indices);
         else
-            sindices = (glstate->vao->elements) ? ((void*)((char*)glstate->vao->elements->data + (uintptr_t)indices))
-                                                : (GLvoid*)indices;
+            sindices = ngg_elements_ptr(indices);
     }
 
     if (compiling) {
@@ -612,6 +622,8 @@ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type
 
     bool compiling = (glstate->list.active);
     bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
 
     // BATCH Mode
     if (!compiling) {
@@ -631,16 +643,14 @@ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type
         !((type == GL_UNSIGNED_SHORT) || (!compiling && !intercept && type == GL_UNSIGNED_INT && hardext.elementuint));
     if (need_free) {
         sindices = copy_gl_array(
-            (glstate->vao->elements) ? (void*)((char*)glstate->vao->elements->data + (uintptr_t)indices) : indices,
+            ngg_elements_ptr(indices),
             type, 1, 0, GL_UNSIGNED_SHORT, 1, 0, count, NULL);
         old_index = wantBufferIndex(0);
     } else {
         if (type == GL_UNSIGNED_INT)
-            iindices = (glstate->vao->elements) ? ((void*)((char*)glstate->vao->elements->data + (uintptr_t)indices))
-                                                : (GLvoid*)indices;
+            iindices = ngg_elements_ptr(indices);
         else
-            sindices = (glstate->vao->elements) ? ((void*)((char*)glstate->vao->elements->data + (uintptr_t)indices))
-                                                : (GLvoid*)indices;
+            sindices = ngg_elements_ptr(indices);
     }
 
     if (compiling) {
@@ -733,6 +743,8 @@ void APIENTRY_GL4ES gl4es_glDrawArrays(GLenum mode, GLint first, GLsizei count) 
     noerrorShim();
 
     bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
     // BATCH Mode
     if (!glstate->list.compiling) {
         if ((!intercept && !glstate->list.pending && (count >= MIN_BATCH && count <= MAX_BATCH)) ||
@@ -818,6 +830,8 @@ void APIENTRY_GL4ES gl4es_glMultiDrawArrays(GLenum mode, const GLint* firsts, co
     }
     bool compiling = (glstate->list.active);
     bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
 
     GLsizei maxcount = counts[0];
     GLsizei mincount = counts[0];
@@ -958,6 +972,8 @@ void internal_glDrawElementsBaseVertex_gles30(GLenum mode, GLsizei count, GLenum
                   glstate->list.pending);)
     bool compiling = (glstate->list.active);
     bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
     // BATCH Mode
     GLsizei maxcount = count;
     GLsizei mincount = count;
@@ -990,7 +1006,7 @@ void internal_glDrawElementsBaseVertex_gles30(GLenum mode, GLsizei count, GLenum
     GLuint* iindices = NULL;
 
     const void* current_indices =
-        (glstate->vao->elements) ? (void*)((char*)glstate->vao->elements->data + (uintptr_t)indices) : indices;
+        ngg_elements_ptr(indices);
 
     if (type == GL_UNSIGNED_INT && hardext.elementuint && !compiling && !intercept) {
         iindices = copy_gl_array(current_indices, type, 1, 0, GL_UNSIGNED_INT, 1, 0, real_count, NULL);
@@ -1135,6 +1151,8 @@ void internal_glMultiDrawElementsBaseVertex_gles30(GLenum mode, const GLsizei* c
                                                    const GLint* basevertex) {
     bool compiling = (glstate->list.active);
     bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
     // BATCH Mode
     GLsizei maxcount = counts[0];
     GLsizei mincount = counts[0];
@@ -1170,9 +1188,7 @@ void internal_glMultiDrawElementsBaseVertex_gles30(GLenum mode, const GLsizei* c
         GLuint* iindices = NULL;
 
         // Get the pointer to the indices for the current draw call.
-        const void* current_indices = (glstate->vao->elements)
-                                          ? (void*)((char*)glstate->vao->elements->data + (uintptr_t)indices[i])
-                                          : indices[i];
+        const void* current_indices = ngg_elements_ptr(indices[i]);
 
         // The direct path can use uint indices if supported.
         // Compiling and intercepting paths will always convert indices to ushort for the renderlist.
@@ -1320,6 +1336,8 @@ void APIENTRY_GL4ES gl4es_glDrawRangeElementsBaseVertex(GLenum mode, GLuint star
 
         bool compiling = (glstate->list.active);
         bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
 
         // BATCH Mode
         if (!compiling) {
@@ -1339,11 +1357,11 @@ void APIENTRY_GL4ES gl4es_glDrawRangeElementsBaseVertex(GLenum mode, GLuint star
         GLuint* iindices = NULL;
         if (type == GL_UNSIGNED_INT && hardext.elementuint && !compiling && !intercept)
             iindices = copy_gl_array(
-                (glstate->vao->elements) ? (void*)((char*)glstate->vao->elements->data + (uintptr_t)indices) : indices,
+                ngg_elements_ptr(indices),
                 type, 1, 0, GL_UNSIGNED_INT, 1, 0, count, NULL);
         else
             sindices = copy_gl_array(
-                (glstate->vao->elements) ? (void*)((char*)glstate->vao->elements->data + (uintptr_t)indices) : indices,
+                ngg_elements_ptr(indices),
                 type, 1, 0, GL_UNSIGNED_SHORT, 1, 0, count, NULL);
 
         if (compiling) {
@@ -1433,6 +1451,8 @@ void APIENTRY_GL4ES gl4es_glDrawArraysInstanced(GLenum mode, GLint first, GLsize
     noerrorShim();
 
     bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
     // BATCH Mode
     if (!glstate->list.compiling) {
         if ((!intercept && !glstate->list.pending && (count >= MIN_BATCH && count <= MAX_BATCH)) ||
@@ -1521,6 +1541,8 @@ void APIENTRY_GL4ES gl4es_glDrawElementsInstanced(GLenum mode, GLsizei count, GL
 
     bool compiling = (glstate->list.active);
     bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
 
     // BATCH Mode
     if (!compiling) {
@@ -1540,16 +1562,14 @@ void APIENTRY_GL4ES gl4es_glDrawElementsInstanced(GLenum mode, GLsizei count, GL
         !((type == GL_UNSIGNED_SHORT) || (!compiling && !intercept && type == GL_UNSIGNED_INT && hardext.elementuint));
     if (need_free) {
         sindices = copy_gl_array(
-            (glstate->vao->elements) ? ((void*)((char*)glstate->vao->elements->data + (uintptr_t)indices)) : indices,
+            ngg_elements_ptr(indices),
             type, 1, 0, GL_UNSIGNED_SHORT, 1, 0, count, NULL);
         old_index = wantBufferIndex(0);
     } else {
         if (type == GL_UNSIGNED_INT)
-            iindices = (glstate->vao->elements) ? ((void*)((char*)glstate->vao->elements->data + (uintptr_t)indices))
-                                                : (GLvoid*)indices;
+            iindices = ngg_elements_ptr(indices);
         else
-            sindices = (glstate->vao->elements) ? ((void*)((char*)glstate->vao->elements->data + (uintptr_t)indices))
-                                                : (GLvoid*)indices;
+            sindices = ngg_elements_ptr(indices);
     }
 
     if (compiling) {
@@ -1636,6 +1656,8 @@ void APIENTRY_GL4ES gl4es_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei
 
         bool compiling = (glstate->list.active);
         bool intercept = should_intercept_render(mode);
+    if ((intercept || glstate->list.active || glstate->list.compiling) && glstate->vao->elements)
+        buffer_ensure_mirror(glstate->vao->elements, 1);
 
         // BATCH Mode
         if (!compiling) {
@@ -1656,11 +1678,11 @@ void APIENTRY_GL4ES gl4es_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei
 
         if (type == GL_UNSIGNED_INT && hardext.elementuint && !compiling && !intercept)
             iindices = copy_gl_array(
-                (glstate->vao->elements) ? (void*)((char*)glstate->vao->elements->data + (uintptr_t)indices) : indices,
+                ngg_elements_ptr(indices),
                 type, 1, 0, GL_UNSIGNED_INT, 1, 0, count, NULL);
         else
             sindices = copy_gl_array(
-                (glstate->vao->elements) ? (void*)((char*)glstate->vao->elements->data + (uintptr_t)indices) : indices,
+                ngg_elements_ptr(indices),
                 type, 1, 0, GL_UNSIGNED_SHORT, 1, 0, count, NULL);
 
         if (compiling) {

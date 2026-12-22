@@ -814,12 +814,13 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type, 
     realize_glenv(mode == GL_POINTS, 0, count, type, indices, &scratch);
     LOAD_GLES(glDrawElements);
     int use_vbo = 0;
-    if (glstate->vao->elements && glstate->vao->elements->real_buffer && indices >= glstate->vao->elements->data &&
-        indices <= ((void*)((char*)glstate->vao->elements->data + glstate->vao->elements->size))) {
+    glbuffer_t* eb = glstate->vao->elements;
+    if (eb && eb->real_buffer &&
+        (eb->no_mirror || (indices >= eb->data && indices <= (void*)((char*)eb->data + eb->size)))) {
         use_vbo = 1;
-        bindBuffer(GL_ELEMENT_ARRAY_BUFFER, glstate->vao->elements->real_buffer);
-        indices = (GLvoid*)((uintptr_t)indices - (uintptr_t)(glstate->vao->elements->data));
-        DBG(DBGLOGD("Using VBO %d for indices\n", glstate->vao->elements->real_buffer);)
+        bindBuffer(GL_ELEMENT_ARRAY_BUFFER, eb->real_buffer);
+        indices = (GLvoid*)((uintptr_t)indices - (eb->no_mirror ? 0 : (uintptr_t)eb->data));
+        DBG(DBGLOGD("Using VBO %d for indices\n", eb->real_buffer);)
     }
     realize_bufferIndex();
     gles_glDrawElements(mode, count, type, indices);
@@ -886,11 +887,12 @@ void APIENTRY_GL4ES fpe_glDrawElementsInstanced(GLenum mode, GLsizei count, GLen
     int use_vbo = 0;
     void* inds;
     GLfloat tmp[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    if (glstate->vao->elements && glstate->vao->elements->real_buffer && indices >= glstate->vao->elements->data &&
-        indices <= ((void*)((char*)glstate->vao->elements->data + glstate->vao->elements->size))) {
+    glbuffer_t* eb = glstate->vao->elements;
+    if (eb && eb->real_buffer &&
+        (eb->no_mirror || (indices >= eb->data && indices <= (void*)((char*)eb->data + eb->size)))) {
         use_vbo = 1;
-        bindBuffer(GL_ELEMENT_ARRAY_BUFFER, glstate->vao->elements->real_buffer);
-        inds = (void*)((uintptr_t)indices - (uintptr_t)(glstate->vao->elements->data));
+        bindBuffer(GL_ELEMENT_ARRAY_BUFFER, eb->real_buffer);
+        inds = (void*)((uintptr_t)indices - (eb->no_mirror ? 0 : (uintptr_t)eb->data));
     } else {
         inds = (void*)indices;
         bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -1065,6 +1067,23 @@ int fpe_gettexture(int TMU) {
     return target;
 }
 
+// NGG: fast check whether the whole FPE state is zero. When it is, the
+// GLSL-relevant subset produced by fpe_ReleventState() is empty too, so the
+// per-draw copy + scan can be skipped entirely.
+static int fpe_state_is_zero(const fpe_state_t* s) {
+    const unsigned char* p = (const unsigned char*)s;
+    const size_t n = sizeof(fpe_state_t);
+    size_t i = 0;
+    for (; i + sizeof(uint64_t) <= n; i += sizeof(uint64_t)) {
+        uint64_t v;
+        memcpy(&v, p + i, sizeof(v));
+        if (v) return 0;
+    }
+    for (; i < n; ++i)
+        if (p[i]) return 0;
+    return 1;
+}
+
 void realize_glenv(int ispoint, int first, int count, GLenum type, const void* indices, scratch_t* scratch) {
     // the handling of GL_BGRA size of GL_DOUBLE using 1 scratch in not ideal, and a waste when dealing with Buffers
     // TODO: have the scratch buffer part of the VBO, and tag it dirty when buffer is changed (or always dirty for VBO
@@ -1113,8 +1132,6 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
     // activate program if needed
     if (glstate->glsl->program) {
         // but first, check if some fixedpipeline state (like GL_ALPHA_TEST) need to alter the original program
-        fpe_state_t state;
-        fpe_ReleventState(&state, glstate->fpe_state, 0);
         GLuint program = glstate->glsl->program;
         program_t* glprogram = glstate->glsl->glprogram;
         if (glprogram->default_vertex) {
@@ -1124,13 +1141,17 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
             glprogram =
                 fpe_CustomShader_DefaultVertex(glprogram, &vertex_state); // fetch from cache if exist or create it
             program = glprogram->id;
-        } else if (!fpe_IsEmpty(&state)) {
-            // need to create a new program for that...
-            DBG(DBGLOGD("GLSL program %d need customization => ", program);)
-            if (!glprogram->fpe_cache) glprogram->fpe_cache = fpe_NewCache();
-            glprogram = fpe_CustomShader(glprogram, &state); // fetch from cache if exist or create it
-            program = glprogram->id;
-            DBG(DBGLOGD("%d\n", program);)
+        } else if (!fpe_state_is_zero(glstate->fpe_state)) {
+            fpe_state_t state;
+            fpe_ReleventState(&state, glstate->fpe_state, 0);
+            if (!fpe_IsEmpty(&state)) {
+                // need to create a new program for that...
+                DBG(DBGLOGD("GLSL program %d need customization => ", program);)
+                if (!glprogram->fpe_cache) glprogram->fpe_cache = fpe_NewCache();
+                glprogram = fpe_CustomShader(glprogram, &state); // fetch from cache if exist or create it
+                program = glprogram->id;
+                DBG(DBGLOGD("%d\n", program);)
+            }
         }
         if (glstate->gleshard->program != program) {
             glstate->gleshard->program = program;
