@@ -7,6 +7,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 pub mod cache;
+pub mod diag;
 pub mod hash;
 pub mod pool;
 pub mod program;
@@ -52,8 +53,16 @@ pub extern "C" fn ngg_version() -> *const c_char {
 pub extern "C" fn ngg_init() {
     // Touch the cache root once so the first shader compile does not pay for
     // directory creation while the render thread is busy.
-    let _ = cache::root();
-    let _ = tune::tier();
+    let cache_dir = cache::root().map(|p| p.to_string_lossy().into_owned());
+    let fast = !std::env::var("NGG_FASTPATH").map(|v| v == "0").unwrap_or(false);
+    diag::line(&format!(
+        "init {} tier={} desc={} fastpath={} cache={}",
+        env!("CARGO_PKG_VERSION"),
+        tune::tier(),
+        tune::description(),
+        fast as u8,
+        cache_dir.as_deref().unwrap_or("(none)")
+    ));
 }
 
 #[no_mangle]

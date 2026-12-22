@@ -156,6 +156,9 @@ void APIENTRY_GL4ES gl4es_glBindBuffer(GLenum target, GLuint buffer) {
         errorShim(GL_INVALID_ENUM);
         return;
     }
+    // this flush is probably not needed as long as real VBO are not used
+    FLUSH_BEGINEND;
+
     // NGG: binding the buffer that is already bound to this target is a no-op.
     if (buffer != 0) {
         glbuffer_t* cur = getbuffer_buffer(target);
@@ -164,16 +167,10 @@ void APIENTRY_GL4ES gl4es_glBindBuffer(GLenum target, GLuint buffer) {
             return;
         }
     }
-    // this flush is probably not needed as long as real VBO are not used
-    FLUSH_BEGINEND;
 
     khint_t k;
     int ret;
     khash_t(buff)* list = glstate->buffers;
-    if (!buffer_target(target)) {
-        errorShim(GL_INVALID_ENUM);
-        return;
-    }
     // if buffer = 0 => unbind buffer!
     if (buffer == 0) {
         // unbind buffer

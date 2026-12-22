@@ -158,6 +158,8 @@ void APIENTRY_GL4ES gl4es_glCompileShader(GLuint shader) {
                 // The direct Rust rewrite is conservative, but if a shader uses
                 // a desktop-only construct the driver rejects, retry with the
                 // full glslang + SPIRV-Cross path instead of failing the app.
+                ngg_logf("shader %u type=0x%x fast ESSL rejected, trying glslang fallback", glshader->id,
+                         glshader->type);
                 int glsl_version = getGLSLVersion(glshader->source);
                 ngg_fallback_convert(glshader, glsl_version);
                 LOAD_GLES2(glShaderSource);
@@ -176,6 +178,8 @@ void APIENTRY_GL4ES gl4es_glCompileShader(GLuint shader) {
                     if (tempSource) free(tempSource);
                     gles_glCompileShader(glshader->id);
                     gles_glGetShaderiv(glshader->id, GL_COMPILE_STATUS, &status);
+                    ngg_logf("shader %u type=0x%x glslang fallback %s", glshader->id, glshader->type,
+                             status == GL_TRUE ? "OK" : "FAILED");
                 }
             }
             if (status != GL_TRUE && glshader->source && !glshader->ngg_fast &&
@@ -201,10 +205,17 @@ void APIENTRY_GL4ES gl4es_glCompileShader(GLuint shader) {
                 DBG(SHUT_LOGD("LIBGL: Error while compiling shader %d. Original source is:\n%s\n=======\n",
                               glshader->id, glshader->source);)
                 DBG(SHUT_LOGD("ShaderConv Source is:\n%s\n=======\n", glshader->converted);)
-                char tmp[500];
-                GLint length;
-                gles_glGetShaderInfoLog(glshader->id, 500, &length, tmp);
+                char tmp[800];
+                GLint length = 0;
+                tmp[0] = '\0';
+                if (gles_glGetShaderInfoLog)
+                    gles_glGetShaderInfoLog(glshader->id, (GLsizei)sizeof(tmp) - 1, &length, tmp);
+                tmp[sizeof(tmp) - 1] = '\0';
                 DBG(SHUT_LOGD("Compiler message is\n%s\nLIBGL: End of Error log\n", tmp);)
+                ngg_logf("shader %u COMPILE FAILED type=0x%x fast=%d log=%s", glshader->id, glshader->type,
+                         (int)glshader->ngg_fast, tmp);
+                if (glshader->source)
+                    ngg_logf("shader %u source head: %.700s", glshader->id, glshader->source);
             }
         }
     } else

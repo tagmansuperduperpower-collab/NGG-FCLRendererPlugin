@@ -2,6 +2,7 @@
 #include "../gl4es.h"
 #include "../loader.h"
 #include "skips.h"
+#include "../ngg_rust.h"
 
 // emulation of 'glTexParameteri' (for internal use only)
 void gles_glTexParameteri(glTexParameteri_ARG_EXPAND)
@@ -222,6 +223,13 @@ void APIENTRY_GL4ES gl4es_glClearColor(GLclampf red, GLclampf green, GLclampf bl
 #ifndef direct_glClearColor
     PUSH_IF_COMPILING(glClearColor)
 #endif
+    {
+        static GLclampf last[4] = {-1.0f, -1.0f, -1.0f, -1.0f};
+        if (red != last[0] || green != last[1] || blue != last[2] || alpha != last[3]) {
+            last[0] = red; last[1] = green; last[2] = blue; last[3] = alpha;
+            ngg_logf("clearcolor %.3f %.3f %.3f %.3f", red, green, blue, alpha);
+        }
+    }
     gles_glClearColor(red, green, blue, alpha);
 }
 AliasExport(void,glClearColor,,(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha));

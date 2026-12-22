@@ -1,9 +1,24 @@
 #include "ngg_rust.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #ifdef NGG_USE_RUST
+
+void ngg_log_line(const char* msg);
+
+void ngg_logf(const char* fmt, ...) {
+    if (!fmt) return;
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    buf[sizeof(buf) - 1] = '\0';
+    ngg_log_line(buf);
+}
 
 int ngg_rust_enabled(void) {
     static int cached = -1;
@@ -55,5 +70,6 @@ void ngg_state_invalidate(unsigned slot) { (void)slot; }
 void ngg_state_reset(void) {}
 int ngg_rust_enabled(void) { return 0; }
 const char* ngg_cache_root(void) { return ""; }
+void ngg_logf(const char* fmt, ...) { (void)fmt; }
 
 #endif

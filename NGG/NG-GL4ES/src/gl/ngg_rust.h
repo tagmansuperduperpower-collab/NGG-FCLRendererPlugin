@@ -40,6 +40,8 @@ void ngg_state_reset(void);
 int ngg_rust_enabled(void);
 /* Cache root, or "" when unavailable. */
 const char* ngg_cache_root(void);
+/* Append a diagnostic line to the capped field log (no-op without Rust). */
+void ngg_logf(const char* fmt, ...);
 
 #ifdef __cplusplus
 }

@@ -20,6 +20,7 @@ extern "C"
 #include "GL/gl.h"
 #include "../../version.h"
 #include "envvars.h"
+#include "ngg_rust.h"
 
 // #define DEBUG
 #ifdef DEBUG
@@ -337,6 +338,13 @@ extern "C"
             globals4es.esversion = major * 100 + minor * 10;
         } else {
             globals4es.esversion = globals4es.es * 100;
+        }
+        if (gles_glGetString) {
+            const char* gv = (const char*)gles_glGetString(GL_VENDOR);
+            const char* gr = (const char*)gles_glGetString(GL_RENDERER);
+            const char* gver = (const char*)gles_glGetString(GL_VERSION);
+            ngg_logf("driver vendor=%s renderer=%s version=%s -> es=%d", gv ? gv : "(null)",
+                     gr ? gr : "(null)", gver ? gver : "(null)", globals4es.esversion);
         }
         init_internal_glDrawElementsBaseVertex();
         SHUT_LOGD("OpenGL ES Version: %s (%d)", ESVersion, globals4es.esversion);

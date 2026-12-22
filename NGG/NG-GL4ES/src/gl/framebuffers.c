@@ -13,6 +13,10 @@
 #include "init.h"
 #include "loader.h"
 
+#ifdef NGG_USE_RUST
+#include "ngg_rust.h"
+#endif
+
 // #define DEBUG
 #ifdef DEBUG
 #define DBG(a) a
@@ -230,6 +234,8 @@ GLenum APIENTRY_GL4ES gl4es_glCheckFramebufferStatus(GLenum target) {
         if (target == GL_DRAW_FRAMEBUFFER) rtarget = GL_FRAMEBUFFER;
         result = gles_glCheckFramebufferStatus(rtarget);
     }
+    if (result != GL_FRAMEBUFFER_COMPLETE)
+        ngg_logf("checkfb target=0x%x -> 0x%x (internal=%d)", target, result, glstate->fbo.internal);
     DBG(SHUT_LOGD("glCheckFramebufferStatus(0x%04X)=0x%04X\n", target, result);)
     return result;
 }
@@ -260,14 +266,6 @@ void APIENTRY_GL4ES gl4es_glBindFramebuffer(GLenum target, GLuint framebuffer) {
         glstate->fbo.fbo_draw = fb;
     }
 
-    glframebuffer_t* prev_fb = (target == GL_READ_FRAMEBUFFER) ? glstate->fbo.fbo_read : glstate->fbo.fbo_draw;
-    if (prev_fb == fb && glstate->fbo.current_fb == fb && glstate->fbo.internal == 0) {
-        // NGG: this framebuffer is already bound on this target; skip the
-        // redundant driver bind and the synchronous glGetError probe.
-        noerrorShim();
-        return;
-    }
-
     if (target == GL_READ_FRAMEBUFFER) {
         glstate->fbo.fbo_read = fb;
         noerrorShim();
@@ -289,6 +287,15 @@ void APIENTRY_GL4ES gl4es_glBindFramebuffer(GLenum target, GLuint framebuffer) {
     if (framebuffer == 0) framebuffer = glstate->fbo.mainfbo_fbo;
 
     glstate->fbo.current_fb = fb;
+
+    {
+        static unsigned long ngg_fb_binds = 0;
+        unsigned long c = ++ngg_fb_binds;
+        if (c <= 80 || (c % 4000) == 0)
+            ngg_logf("bindfb #%lu target=0x%x req=%u drvfb=%u cur=%u draw=%u read=%u internal=%d", c,
+                     target, fb->id, framebuffer, glstate->fbo.current_fb->id, glstate->fbo.fbo_draw->id,
+                     glstate->fbo.fbo_read->id, glstate->fbo.internal);
+    }
 
     gles_glBindFramebuffer(target, framebuffer);
     if (!globals4es.noerror) {
@@ -1355,6 +1362,8 @@ void createMainFBO(int width, int height) {
     gles_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glstate->fbo.mainfbo_tex, 0);
 
     GLenum status = gles_glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    ngg_logf("createMainFBO %dx%d status=0x%x fbo=%u tex=%u", width, height, status,
+             glstate->fbo.mainfbo_fbo, glstate->fbo.mainfbo_tex);
 
     gles_glBindFramebuffer(GL_FRAMEBUFFER, 0);
 

@@ -1010,15 +1010,53 @@ typedef struct {
     const char* name;
 } ngg_bind_t;
 
+typedef struct {
+    GLuint index;
+    char* name;
+} ngg_saved_bind_t;
+
+typedef struct {
+    ngg_saved_bind_t* items;
+    int count;
+} ngg_saved_binds_t;
+
+// Snapshot `glBindAttribLocation` calls before clear_program drops the CPU
+// table: they must be part of the program-binary cache key.
+static void ngg_saved_binds_take(program_t* glprogram, ngg_saved_binds_t* out) {
+    out->items = NULL;
+    out->count = 0;
+    if (!glprogram->attribloc) return;
+    int n = (int)kh_size(glprogram->attribloc);
+    if (n <= 0) return;
+    out->items = (ngg_saved_bind_t*)calloc((size_t)n, sizeof(ngg_saved_bind_t));
+    if (!out->items) return;
+    attribloc_t* m;
+    kh_foreach_value(glprogram->attribloc, m, if (m && m->name && out->count < n) {
+        out->items[out->count].index = m->index;
+        out->items[out->count].name = strdup(m->name);
+        if (out->items[out->count].name) out->count++;
+    })
+}
+
+static void ngg_saved_binds_free(ngg_saved_binds_t* saved) {
+    if (saved->items) {
+        for (int i = 0; i < saved->count; i++) free(saved->items[i].name);
+        free(saved->items);
+    }
+    saved->items = NULL;
+    saved->count = 0;
+}
+
 static int ngg_bind_cmp(const void* a, const void* b) {
     const ngg_bind_t* x = (const ngg_bind_t*)a;
     const ngg_bind_t* y = (const ngg_bind_t*)b;
-    return (x->index > y->index) - (x->index < y->index);
+    if (x->index != y->index) return (x->index > y->index) - (x->index < y->index);
+    return strcmp(x->name, y->name);
 }
 
-static uint8_t* ngg_build_program_material(program_t* glprogram, size_t* out_len) {
+static uint8_t* ngg_build_program_material(program_t* glprogram, const ngg_saved_binds_t* saved, size_t* out_len) {
     ngg_bytes_t b = {0};
-    ngg_bytes_append(&b, "NGGPROGBIN3", 11);
+    ngg_bytes_append(&b, "NGGPROGBIN4", 11);
     LOAD_GLES(glGetString);
     if (gles_glGetString) {
         ngg_bytes_str(&b, (const char*)gles_glGetString(GL_VENDOR));
@@ -1043,22 +1081,33 @@ static uint8_t* ngg_build_program_material(program_t* glprogram, size_t* out_len
     }
     ngg_bytes_u32(&b, (uint32_t)glprogram->frag_data_changed);
     // Attribute bindings affect link result and therefore the binary.
-    ngg_bind_t binds[64];
+    int maxbinds = (saved ? saved->count : 0) +
+                   (glprogram->attribloc ? (int)kh_size(glprogram->attribloc) : 0);
+    ngg_bind_t* binds = maxbinds > 0 ? (ngg_bind_t*)calloc((size_t)maxbinds, sizeof(ngg_bind_t)) : NULL;
     int nbinds = 0;
-    if (glprogram->attribloc) {
+    if (binds && saved) {
+        for (int i = 0; i < saved->count; i++) {
+            if (!saved->items[i].name) continue;
+            binds[nbinds].index = saved->items[i].index;
+            binds[nbinds].name = saved->items[i].name;
+            nbinds++;
+        }
+    }
+    if (binds && glprogram->attribloc) {
         attribloc_t* m;
-        kh_foreach_value(glprogram->attribloc, m, if (nbinds < 64 && m->name) {
+        kh_foreach_value(glprogram->attribloc, m, if (m && m->name && nbinds < maxbinds) {
             binds[nbinds].index = m->index;
             binds[nbinds].name = m->name;
             nbinds++;
         })
     }
-    qsort(binds, nbinds, sizeof(binds[0]), ngg_bind_cmp);
+    if (binds) qsort(binds, (size_t)nbinds, sizeof(binds[0]), ngg_bind_cmp);
     ngg_bytes_u32(&b, (uint32_t)nbinds);
     for (int i = 0; i < nbinds; i++) {
         ngg_bytes_u32(&b, (uint32_t)binds[i].index);
         ngg_bytes_str(&b, binds[i].name);
     }
+    free(binds);
     if (b.oom) {
         free(b.data);
         if (out_len) *out_len = 0;
@@ -1073,13 +1122,17 @@ static int ngg_try_load_program_binary(GLuint program, program_t* glprogram, con
     uint32_t format = 0;
     size_t blen = 0;
     uint8_t* data = ngg_program_get(material, len, &format, &blen);
-    if (!data) return 0;
+    if (!data) {
+        ngg_logf("progbin id=%u MISS material=%zu", glprogram->id, len);
+        return 0;
+    }
     ngg_load_gles_program_binary_fns();
     LOAD_GLES2(glGetProgramiv);
     if (!ngg_glProgramBinary || !gles_glGetProgramiv) {
         ngg_free(data);
         return 0;
     }
+    ngg_logf("progbin id=%u TRY bytes=%zu fmt=0x%x", glprogram->id, blen, format);
     ngg_glProgramBinary(glprogram->id, format, data, (GLsizei)blen);
     LOAD_GLES(glGetError);
     if (gles_glGetError) gles_glGetError(); // consume any load error
@@ -1088,11 +1141,13 @@ static int ngg_try_load_program_binary(GLuint program, program_t* glprogram, con
     ngg_free(data);
     if (!linked) {
         glprogram->linked = 0;
+        ngg_logf("progbin id=%u LOAD FAILED (driver rejected)", glprogram->id);
         return 0;
     }
     glprogram->linked = 1;
     set_uniforms_default_value(program, glprogram->declarations, MAX_UNIFORM_VARIABLE_NUMBER);
     fill_program(glprogram);
+    ngg_logf("progbin id=%u HIT", glprogram->id);
     noerrorShimNoPurge();
     return 1;
 }
@@ -1110,7 +1165,10 @@ static void ngg_save_program_binary(program_t* glprogram, const uint8_t* materia
     GLsizei written = 0;
     GLenum format = 0;
     ngg_glGetProgramBinary(glprogram->id, l, &written, &format, buf);
-    if (written > 0) ngg_program_put(material, len, (uint32_t)format, buf, (size_t)written);
+    if (written > 0) {
+        ngg_program_put(material, len, (uint32_t)format, buf, (size_t)written);
+        ngg_logf("progbin id=%u SAVED bytes=%d fmt=0x%x", glprogram->id, written, format);
+    }
     free(buf);
 }
 
@@ -1120,6 +1178,10 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
     CHECK_PROGRAM(void, program)
     noerrorShim();
 
+    // NGG: clear_program frees the CPU attrib binding table; keep a snapshot
+    // so the program-binary cache key reflects glBindAttribLocation calls.
+    ngg_saved_binds_t ngg_saved_binds;
+    ngg_saved_binds_take(glprogram, &ngg_saved_binds);
     clear_program(glprogram);
 
     if (!glprogram->last_comp) {
@@ -1201,11 +1263,12 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
     size_t ngg_material_len = 0;
     if (hardext.prgbin_n > 0 && ngg_rust_enabled() && !glprogram->last_comp && glprogram->last_vert &&
         glprogram->last_frag && !glprogram->last_vert->old && !glprogram->last_frag->old) {
-        ngg_material = ngg_build_program_material(glprogram, &ngg_material_len);
-        if (ngg_material && ngg_try_load_program_binary(program, glprogram, ngg_material, ngg_material_len)) {
-            free(ngg_material);
-            return;
-        }
+        ngg_material = ngg_build_program_material(glprogram, &ngg_saved_binds, &ngg_material_len);
+    }
+    ngg_saved_binds_free(&ngg_saved_binds);
+    if (ngg_material && ngg_try_load_program_binary(program, glprogram, ngg_material, ngg_material_len)) {
+        free(ngg_material);
+        return;
     }
     // ok, continue with linking
     LOAD_GLES2(glLinkProgram);
@@ -1221,16 +1284,26 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
             set_uniforms_default_value(program, glprogram->declarations, MAX_UNIFORM_VARIABLE_NUMBER);
             fill_program(glprogram);
             ngg_save_program_binary(glprogram, ngg_material, ngg_material_len);
+            ngg_logf("program id=%u LINK OK (vfast=%d ffast=%d)", glprogram->id,
+                     glprogram->last_vert ? (int)glprogram->last_vert->ngg_fast : -1,
+                     glprogram->last_frag ? (int)glprogram->last_frag->ngg_fast : -1);
             noerrorShimNoPurge();
         } else {
-            GLsizei log_length;
+            GLint log_length = 0;
             gles_glGetProgramiv(glprogram->id, GL_INFO_LOG_LENGTH, &log_length);
             DBG(SHUT_LOGD("Linker error length: %i\n", log_length));
-            if (log_length != 0) {
+            if (log_length > 0) {
                 LOAD_GLES2(glGetProgramInfoLog);
-                GLchar log_chars[log_length];
-                gles_glGetProgramInfoLog(glprogram->id, log_length, &log_length, log_chars);
+                char log_chars[1024];
+                GLsizei written = 0;
+                log_chars[0] = '\0';
+                if (gles_glGetProgramInfoLog)
+                    gles_glGetProgramInfoLog(glprogram->id, (GLsizei)sizeof(log_chars), &written, log_chars);
+                log_chars[sizeof(log_chars) - 1] = '\0';
                 DBG(SHUT_LOGD("%s", log_chars));
+                ngg_logf("program id=%u LINK FAILED log=%s", glprogram->id, log_chars);
+            } else {
+                ngg_logf("program id=%u LINK FAILED (no info log)", glprogram->id);
             }
             // should DBG the linker error?
             DBG(SHUT_LOGD(" Link failled!\n"))
