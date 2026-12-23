@@ -1239,8 +1239,7 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
             LOAD_GLES2(glCompileShader);
             LOAD_GLES2(glAttachShader);
             if (gles_glShaderSource && gles_glCompileShader && gles_glAttachShader) {
-                gles_glShaderSource(glprogram->last_frag->id, 1, (const GLchar* const*)&glprogram->last_frag->converted,
-                                    NULL);
+                ngg_upload_shader_source(glprogram->last_frag->id, glprogram->last_frag->converted);
                 gles_glCompileShader(glprogram->last_frag->id);
                 LOAD_GLES2(glGetShaderiv);
                 GLint status = 0;
@@ -1249,8 +1248,7 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
                     DBG(char tmp[500]; GLint length; LOAD_GLES2(glGetShaderInfoLog);
                         gles_glGetShaderInfoLog(glprogram->last_frag->id, 500, &length, tmp);
                         DBG(SHUT_LOGD("Failed to compile patched shader, using default shader, log:\n%s\n", tmp);))
-                    gles_glShaderSource(glprogram->last_frag->id, 1,
-                                        (const GLchar* const*)&glprogram->last_frag->before_patch, NULL);
+                    ngg_upload_shader_source(glprogram->last_frag->id, glprogram->last_frag->before_patch);
                     gles_glCompileShader(glprogram->last_frag->id);
                 }
                 gles_glAttachShader(glprogram->id, glprogram->last_frag->id);

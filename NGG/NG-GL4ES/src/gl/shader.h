@@ -75,6 +75,10 @@ void accumShaderNeeds(GLuint shader, shaderconv_need_t* need);
 int isShaderCompatible(GLuint shader, shaderconv_need_t* need);
 void redoShader(GLuint shader, shaderconv_need_t* need);
 struct shader_s* getShader(GLuint shader);
+// NGG: upload a converted GLSL source to the driver shader object, rewriting
+// the #version line to the driver's ESSL version so every shader of a program
+// always compiles with the same version (prevents Adreno link mismatch).
+void ngg_upload_shader_source(GLuint shader, const char* source);
 
 #define CHECK_SHADER(type, shader)                                                                                     \
     if (!shader) {                                                                                                     \
