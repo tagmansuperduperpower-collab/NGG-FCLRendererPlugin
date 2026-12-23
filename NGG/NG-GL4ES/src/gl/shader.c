@@ -154,6 +154,12 @@ void APIENTRY_GL4ES gl4es_glCompileShader(GLuint shader) {
             LOAD_GLES2(glGetShaderInfoLog);
             GLint status = 0;
             gles_glGetShaderiv(glshader->id, GL_COMPILE_STATUS, &status);
+            static int dbg_compile_ok_logged = 0;
+            if (status == GL_TRUE && dbg_compile_ok_logged < 8) {
+                dbg_compile_ok_logged++;
+                ngg_logf("shader %u type=0x%x compile OK fast=%d es320=%d", glshader->id, glshader->type,
+                         (int)glshader->ngg_fast, (int)glshader->is_converted_essl_320);
+            }
             if (status != GL_TRUE && glshader->ngg_fast && glshader->source) {
                 // The direct Rust rewrite is conservative, but if a shader uses
                 // a desktop-only construct the driver rejects, retry with the
@@ -166,7 +172,7 @@ void APIENTRY_GL4ES gl4es_glCompileShader(GLuint shader) {
                 if (gles_glShaderSource && glshader->converted) {
                     GLchar* finalSource = glshader->converted;
                     char* tempSource = NULL;
-                    if (globals4es.es >= 3 && globals4es.esversion >= 300 && glshader->is_converted_essl_320) {
+                    if (globals4es.es >= 3 && globals4es.esversion >= 300) {
                         char* esSource = replace_version_to_es(finalSource, globals4es.esversion);
                         if (esSource) {
                             tempSource = esSource;
@@ -974,12 +980,22 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
 
         GLchar* finalSource = (glshader->converted) ? glshader->converted : glshader->source;
         char* tempSource = NULL;
-        if (globals4es.es >= 3 && globals4es.esversion >= 300 && glshader->is_converted_essl_320) {
+        if (globals4es.es >= 3 && globals4es.esversion >= 300) {
             char* esSource = replace_version_to_es(finalSource, globals4es.esversion);
             if (esSource) {
                 tempSource = esSource;
                 finalSource = esSource;
             }
+        }
+        static int dbg_src_logged = 0;
+        if (dbg_src_logged < 12) {
+            dbg_src_logged++;
+            const char* nl = strchr(finalSource, '\n');
+            size_t vlen = nl ? (size_t)(nl - finalSource) : strlen(finalSource);
+            if (vlen > 80) vlen = 80;
+            ngg_logf("shader %u upload type=0x%x fast=%d es320=%d len=%zu ver=%.*s", shader, glshader->type,
+                     (int)glshader->ngg_fast, (int)glshader->is_converted_essl_320, strlen(finalSource),
+                     (int)vlen, finalSource);
         }
         const GLchar* sources[] = {finalSource};
         gles_glShaderSource(shader, 1, sources, NULL);
@@ -1075,7 +1091,7 @@ void redoShader(GLuint shader, shaderconv_need_t* need) {
     // send source to GLES2 hardware if any
     const GLchar* finalSource = (glshader->converted) ? glshader->converted : glshader->source;
     char* tempSource = NULL;
-    if (globals4es.es >= 3 && globals4es.esversion >= 300 && glshader->is_converted_essl_320) {
+    if (globals4es.es >= 3 && globals4es.esversion >= 300) {
         char* esSource = replace_version_to_es(finalSource, globals4es.esversion);
         if (esSource) {
             tempSource = esSource;

@@ -1227,9 +1227,10 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
         // check if Built-in VA are used, and if so, bind them to their proper location
 
         if (glprogram->last_vert && !glprogram->last_vert->is_converted_essl_320) {
-            for (int i = 0; i < ATT_MAX; ++i) {
+            int max_att = hardext.maxvattrib > 0 ? hardext.maxvattrib : ATT_MAX;
+            for (int i = 0; i < ATT_MAX && i < max_att; ++i) {
                 const char* attribute = hasBuiltinAttrib(glprogram->last_vert->converted, i);
-                if (attribute) gl4es_glBindAttribLocation(glprogram->id, i, attribute);
+                if (attribute && attribute[0]) gl4es_glBindAttribLocation(glprogram->id, i, attribute);
             }
         }
         // for glBindFragDataLocation
@@ -1275,35 +1276,68 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
     if (gles_glLinkProgram) {
         LOAD_GLES(glGetError);
         LOAD_GLES2(glGetProgramiv);
+        LOAD_GLES2(glGetAttachedShaders);
+        LOAD_GLES2(glIsShader);
+        LOAD_GLES2(glIsProgram);
+        LOAD_GLES2(glGetShaderiv);
+        // NGG diagnostics: snapshot what the driver actually sees before link.
+        GLuint dbg_vid = glprogram->last_vert ? glprogram->last_vert->id : 0;
+        GLuint dbg_fid = glprogram->last_frag ? glprogram->last_frag->id : 0;
+        GLint dbg_isprog = gles_glIsProgram ? (GLint)gles_glIsProgram(glprogram->id) : -1;
+        GLint dbg_isv = (gles_glIsShader && dbg_vid) ? (GLint)gles_glIsShader(dbg_vid) : -1;
+        GLint dbg_isf = (gles_glIsShader && dbg_fid) ? (GLint)gles_glIsShader(dbg_fid) : -1;
+        GLint dbg_vst = -1, dbg_fst = -1;
+        if (gles_glGetShaderiv && dbg_vid) gles_glGetShaderiv(dbg_vid, GL_COMPILE_STATUS, &dbg_vst);
+        if (gles_glGetShaderiv && dbg_fid) gles_glGetShaderiv(dbg_fid, GL_COMPILE_STATUS, &dbg_fst);
+        GLint dbg_natt = -1;
+        GLuint dbg_att[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        if (gles_glGetAttachedShaders)
+            gles_glGetAttachedShaders(glprogram->id, 8, &dbg_natt, dbg_att);
+        ngg_logf("linkdbg id=%u isprog=%d attach_size=%d v=%u(is=%d,st=%d) f=%u(is=%d,st=%d) drvattached=%d [%u,%u,%u,%u]",
+                 glprogram->id, dbg_isprog, glprogram->attach_size, dbg_vid, dbg_isv, dbg_vst, dbg_fid,
+                 dbg_isf, dbg_fst, dbg_natt, dbg_att[0], dbg_att[1], dbg_att[2], dbg_att[3]);
+        GLenum pre_err = gles_glGetError();
         gles_glLinkProgram(glprogram->id);
         GLenum err = gles_glGetError();
+        ngg_logf("linkerr pre=0x%x post=0x%x", (unsigned)pre_err, (unsigned)err);
         // Get Link Status
-        gles_glGetProgramiv(glprogram->id, GL_LINK_STATUS, &glprogram->linked);
+        GLint raw_linked = -1;
+        gles_glGetProgramiv(glprogram->id, GL_LINK_STATUS, &raw_linked);
+        glprogram->linked = (raw_linked == GL_TRUE) ? 1 : 0;
         DBG(SHUT_LOGD(" link status = %d\n", glprogram->linked))
         if (glprogram->linked) {
-            set_uniforms_default_value(program, glprogram->declarations, MAX_UNIFORM_VARIABLE_NUMBER);
-            fill_program(glprogram);
-            ngg_save_program_binary(glprogram, ngg_material, ngg_material_len);
             ngg_logf("program id=%u LINK OK (vfast=%d ffast=%d)", glprogram->id,
                      glprogram->last_vert ? (int)glprogram->last_vert->ngg_fast : -1,
                      glprogram->last_frag ? (int)glprogram->last_frag->ngg_fast : -1);
+            set_uniforms_default_value(program, glprogram->declarations, MAX_UNIFORM_VARIABLE_NUMBER);
+            fill_program(glprogram);
+            ngg_save_program_binary(glprogram, ngg_material, ngg_material_len);
             noerrorShimNoPurge();
         } else {
             GLint log_length = 0;
             gles_glGetProgramiv(glprogram->id, GL_INFO_LOG_LENGTH, &log_length);
             DBG(SHUT_LOGD("Linker error length: %i\n", log_length));
-            if (log_length > 0) {
-                LOAD_GLES2(glGetProgramInfoLog);
-                char log_chars[1024];
-                GLsizei written = 0;
-                log_chars[0] = '\0';
-                if (gles_glGetProgramInfoLog)
-                    gles_glGetProgramInfoLog(glprogram->id, (GLsizei)sizeof(log_chars), &written, log_chars);
-                log_chars[sizeof(log_chars) - 1] = '\0';
-                DBG(SHUT_LOGD("%s", log_chars));
-                ngg_logf("program id=%u LINK FAILED log=%s", glprogram->id, log_chars);
-            } else {
-                ngg_logf("program id=%u LINK FAILED (no info log)", glprogram->id);
+            LOAD_GLES2(glGetProgramInfoLog);
+            char log_chars[1024];
+            GLsizei written = -1;
+            memset(log_chars, 0, sizeof(log_chars));
+            if (gles_glGetProgramInfoLog)
+                gles_glGetProgramInfoLog(glprogram->id, (GLsizei)sizeof(log_chars) - 1, &written, log_chars);
+            log_chars[sizeof(log_chars) - 1] = '\0';
+            GLint dbg_aa = -1, dbg_au = -1;
+            gles_glGetProgramiv(glprogram->id, GL_ACTIVE_ATTRIBUTES, &dbg_aa);
+            gles_glGetProgramiv(glprogram->id, GL_ACTIVE_UNIFORMS, &dbg_au);
+            ngg_logf("program id=%u LINK FAILED raw=%d err=0x%x loglen=%d written=%d aa=%d au=%d log=%.500s",
+                     glprogram->id, raw_linked, (unsigned)err, log_length, (int)written, dbg_aa, dbg_au, log_chars);
+            static int dbg_fail_dumps = 0;
+            if (dbg_fail_dumps < 3) {
+                dbg_fail_dumps++;
+                if (glprogram->last_vert && glprogram->last_vert->converted)
+                    ngg_logf("  vsh %u converted head: %.400s", glprogram->last_vert->id,
+                             glprogram->last_vert->converted);
+                if (glprogram->last_frag && glprogram->last_frag->converted)
+                    ngg_logf("  fsh %u converted head: %.400s", glprogram->last_frag->id,
+                             glprogram->last_frag->converted);
             }
             // should DBG the linker error?
             DBG(SHUT_LOGD(" Link failled!\n"))

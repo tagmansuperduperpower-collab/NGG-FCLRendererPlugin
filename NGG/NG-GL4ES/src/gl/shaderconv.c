@@ -1842,6 +1842,7 @@ int isBuiltinMatrix(const char* name) {
 const char* hasBuiltinAttrib(const char* vertexShader, int Att) {
     if (!vertexShader) // can happens (like if the shader is a pure GLES2 one)
         return NULL;
+    if (Att < 0 || Att >= MAX_VATTRIB) return NULL;
     // first search for the string
     const char* ret = NULL;
     if (hardext.maxvattrib > 8) {
@@ -1858,8 +1859,9 @@ const char* hasBuiltinAttrib(const char* vertexShader, int Att) {
     if (!ret) return NULL;
     if (strstr(vertexShader, ret)) // it's here!
         return ret;
-    // check for old program generic vertex attribs
-    if (strstr(vertexShader, gl4es_VA[Att])) return gl4es_VA[Att];
+    // check for old program generic vertex attribs (only if the name was
+    // actually assigned; an empty name would match every shader via strstr)
+    if (gl4es_VA[Att][0] != '\0' && strstr(vertexShader, gl4es_VA[Att])) return gl4es_VA[Att];
     // nope
     return NULL;
 }
