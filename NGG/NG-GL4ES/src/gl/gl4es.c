@@ -1218,15 +1218,6 @@ void APIENTRY_GL4ES gl4es_glClear(GLbitfield mask) {
     PUSH_IF_COMPILING(glClear);
 
     mask &= GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT;
-    {
-        static unsigned long ngg_clears = 0;
-        unsigned long c = ++ngg_clears;
-        if (c <= 40 || (c % 500) == 0)
-            ngg_logf("clear #%lu mask=0x%x fb=%u draw=%u read=%u", c, (unsigned)mask,
-                     glstate->fbo.current_fb ? glstate->fbo.current_fb->id : 0,
-                     glstate->fbo.fbo_draw ? glstate->fbo.fbo_draw->id : 0,
-                     glstate->fbo.fbo_read ? glstate->fbo.fbo_read->id : 0);
-    }
     LOAD_GLES(glClear);
     gles_glClear(mask);
 }

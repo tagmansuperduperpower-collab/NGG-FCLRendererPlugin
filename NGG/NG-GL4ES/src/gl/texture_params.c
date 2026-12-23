@@ -195,6 +195,10 @@ void APIENTRY_GL4ES gl4es_glBindTexture(GLenum target, GLuint texture) {
         gltexture_t* tex = NULL;
         const GLuint itarget = what_target(target);
 
+        // NGG: fast path when the same texture name is already bound to this unit.
+        gltexture_t* cur = glstate->texture.bound[glstate->texture.active][itarget];
+        if (cur && cur->texture == texture) return;
+
         tex = gl4es_getTexture(target, texture);
         if (glstate->texture.bound[glstate->texture.active][itarget] == tex) return;
 
@@ -882,6 +886,7 @@ void realize_1texture(GLenum target, int wantedTMU, gltexture_t* tex, glsampler_
 }
 
 void realize_textures(int drawing) {
+    if (glstate->bound_changed == 0) return;
     LOAD_GLES(glEnable);
     LOAD_GLES(glDisable);
     LOAD_GLES(glBindTexture);

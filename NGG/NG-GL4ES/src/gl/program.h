@@ -225,6 +225,7 @@ typedef struct {
     int default_fragment;
     shaderconv_need_t* default_need; // filled only if default_vertex or default_fragment is used
     int va_size[MAX_VATTRIB];
+    unsigned int va_mask; // NGG: bitmask of active attributes for faster realize_glenv
     khash_t(attribloclist) * attribloc;
     khash_t(uniformlist) * uniform;
     khash_t(uniformloc) * uniformloc; // NGG: cached glGetUniformLocation results
@@ -325,7 +326,9 @@ int gl4es_getProgramBinary(GLuint program, int* length, GLenum* format, void** b
     }                                                                                                                  \
     program_t* glprogram = NULL;                                                                                       \
     khint_t k_##program;                                                                                               \
-    {                                                                                                                  \
+    if (glstate->glsl->program == (program) && glstate->glsl->glprogram) {                                             \
+        glprogram = glstate->glsl->glprogram;                                                                          \
+    } else {                                                                                                           \
         khash_t(programlist)* programs = glstate->glsl->programs;                                                      \
         k_##program = kh_get(programlist, programs, program);                                                          \
         if (k_##program != kh_end(programs)) glprogram = kh_value(programs, k_##program);                              \

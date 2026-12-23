@@ -234,8 +234,6 @@ GLenum APIENTRY_GL4ES gl4es_glCheckFramebufferStatus(GLenum target) {
         if (target == GL_DRAW_FRAMEBUFFER) rtarget = GL_FRAMEBUFFER;
         result = gles_glCheckFramebufferStatus(rtarget);
     }
-    if (result != GL_FRAMEBUFFER_COMPLETE)
-        ngg_logf("checkfb target=0x%x -> 0x%x (internal=%d)", target, result, glstate->fbo.internal);
     DBG(SHUT_LOGD("glCheckFramebufferStatus(0x%04X)=0x%04X\n", target, result);)
     return result;
 }
@@ -287,15 +285,6 @@ void APIENTRY_GL4ES gl4es_glBindFramebuffer(GLenum target, GLuint framebuffer) {
     if (framebuffer == 0) framebuffer = glstate->fbo.mainfbo_fbo;
 
     glstate->fbo.current_fb = fb;
-
-    {
-        static unsigned long ngg_fb_binds = 0;
-        unsigned long c = ++ngg_fb_binds;
-        if (c <= 80 || (c % 4000) == 0)
-            ngg_logf("bindfb #%lu target=0x%x req=%u drvfb=%u cur=%u draw=%u read=%u internal=%d", c,
-                     target, fb->id, framebuffer, glstate->fbo.current_fb->id, glstate->fbo.fbo_draw->id,
-                     glstate->fbo.fbo_read->id, glstate->fbo.internal);
-    }
 
     gles_glBindFramebuffer(target, framebuffer);
     if (!globals4es.noerror) {

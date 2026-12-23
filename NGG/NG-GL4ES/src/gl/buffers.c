@@ -1217,6 +1217,15 @@ void APIENTRY_GL4ES gl4es_glGenVertexArrays(GLsizei n, GLuint* arrays) {
 }
 void APIENTRY_GL4ES gl4es_glBindVertexArray(GLuint array) {
     DBG(SHUT_LOGD("glBindVertexArray(%u)\n", array);)
+    if (array == 0) {
+        if (glstate->vao == glstate->defaultvao) {
+            noerrorShim();
+            return;
+        }
+    } else if (glstate->vao && glstate->vao != glstate->defaultvao && glstate->vao->array == array) {
+        noerrorShim();
+        return;
+    }
     FLUSH_BEGINEND;
 
     khint_t k;

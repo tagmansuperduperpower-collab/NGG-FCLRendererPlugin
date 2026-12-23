@@ -1475,7 +1475,12 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
 #undef GO
     }
     // set VertexAttrib if needed
-    for (int i = 0; i < hardext.maxvattrib; i++)
+    unsigned int va_mask = glprogram->va_mask;
+    if (hardext.maxvattrib < 32)
+        va_mask &= (1u << hardext.maxvattrib) - 1u;
+    while (va_mask) {
+        int i = __builtin_ctz(va_mask);
+        va_mask &= va_mask - 1u;
         if (glprogram->va_size[i]) // only check used VA...
         {
             vertexattrib_t* v = &glstate->gleshard->vertexattrib[i];
@@ -1609,6 +1614,7 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
                 gles_glDisableVertexAttribArray(i);
             }
         }
+    }
 }
 
 void realize_blitenv(int alpha) {

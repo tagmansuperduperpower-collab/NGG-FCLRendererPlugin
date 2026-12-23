@@ -868,6 +868,7 @@ static void fill_program(program_t* glprogram) {
                 glattribloc->real_index = i;
                 int builtin = builtin_CheckVertexAttrib(glprogram, name, id);
                 glprogram->va_size[id] = n_uniform(type); // same as uniform
+                if (id >= 0 && id < 32) glprogram->va_mask |= 1u << id;
                 DBG(SHUT_LOGD(" attrib #%d : \"%s\"%s type=%s size=%d\n", id, glattribloc->name,
                               builtin ? " (builtin) " : "", PrintEnum(glattribloc->type), glattribloc->size))
             }
@@ -1354,6 +1355,10 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
 
 void APIENTRY_GL4ES gl4es_glUseProgram(GLuint program) {
     DBG(SHUT_LOGD("glUseProgram(%d) old=%d\n", program, glstate->glsl->program))
+    if (!glstate->list.active && program == glstate->glsl->program) {
+        noerrorShim();
+        return;
+    }
     PUSH_IF_COMPILING(glUseProgram);
     if (program == 0) {
         glstate->glsl->program = 0;

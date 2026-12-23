@@ -330,13 +330,8 @@ static void glDrawElementsCommon(GLenum mode, GLint first, GLsizei count, GLuint
                   iindices, instancecount);)
     LOAD_GLES_FPE(glDrawElements);
     LOAD_GLES_FPE(glDrawArrays);
-    LOAD_GLES_FPE(glNormalPointer);
-    LOAD_GLES_FPE(glVertexPointer);
-    LOAD_GLES_FPE(glColorPointer);
-    LOAD_GLES_FPE(glTexCoordPointer);
     LOAD_GLES_FPE(glEnable);
     LOAD_GLES_FPE(glDisable);
-    LOAD_GLES_FPE(glMultiTexCoord4f);
     /* NGG: on GLES2/3 the client-array state already lives in the VAO and is
      * applied by realize_glenv(); fpe_EnableDisableClientState() was a no-op
      * for ES>1, so only the GLES1 path needs these per-draw calls. */
@@ -406,6 +401,11 @@ if(count>500000) return;
 
         realize_textures(1);
         if (hardext.esversion == 1) {
+            LOAD_GLES_FPE(glNormalPointer);
+            LOAD_GLES_FPE(glVertexPointer);
+            LOAD_GLES_FPE(glColorPointer);
+            LOAD_GLES_FPE(glTexCoordPointer);
+            LOAD_GLES_FPE(glMultiTexCoord4f);
 
 #define TEXTURE(A) gl4es_glClientActiveTexture(A + GL_TEXTURE0);
 
