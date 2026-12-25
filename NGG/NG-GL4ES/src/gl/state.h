@@ -176,6 +176,8 @@ typedef struct {
     GLuint active; // active texture (is it shared?)
     vertexattrib_t vertexattrib[MAX_VATTRIB];
     GLfloat vavalue[MAX_VATTRIB][4];
+    // NGG: bitmask of vertexattrib[i].enabled currently enabled on GLES
+    unsigned int va_enabled_mask;
 } gleshard_t;
 
 typedef struct {

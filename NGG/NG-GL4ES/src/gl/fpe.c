@@ -55,6 +55,15 @@ void fpe_Dispose(glstate_t* glstate) {
     glstate->fpe_cache = NULL;
 }
 
+// NGG: cache the last GLSL-mode FPE customization resolution per base program.
+// Resolving fpe_state -> program is a pure function of the raw fpe_state and
+// the base program, so a memcmp hit can skip the filtering, hashing and khash
+// lookup every draw.
+typedef struct ngg_fpe_fast_s {
+    fpe_state_t state;
+    program_t* glprogram;
+} ngg_fpe_fast_t;
+
 void APIENTRY_GL4ES fpe_ReleventState_DefaultVertex(fpe_state_t* dest, fpe_state_t* src, shaderconv_need_t* need) {
     // filter out some non relevant state (like texture stuff if texture is disabled)
     memcpy(dest, src, sizeof(fpe_state_t));
@@ -673,6 +682,10 @@ void APIENTRY_GL4ES fpe_EnableDisableClientState(GLenum cap, GLboolean val) {
         // actually send that to GLES1.1 hardware!
         if (glstate->gleshard->vertexattrib[att].enabled != val) {
             glstate->gleshard->vertexattrib[att].enabled = val;
+            if (val)
+                glstate->gleshard->va_enabled_mask |= 1u << att;
+            else
+                glstate->gleshard->va_enabled_mask &= ~(1u << att);
             LOAD_GLES(glEnableClientState);
             LOAD_GLES(glDisableClientState);
             if (val)
@@ -1132,25 +1145,47 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
     // activate program if needed
     if (glstate->glsl->program) {
         // but first, check if some fixedpipeline state (like GL_ALPHA_TEST) need to alter the original program
-        GLuint program = glstate->glsl->program;
-        program_t* glprogram = glstate->glsl->glprogram;
-        if (glprogram->default_vertex) {
-            fpe_state_t vertex_state;
-            fpe_ReleventState_DefaultVertex(&vertex_state, glstate->fpe_state, glprogram->default_need);
-            if (!glprogram->fpe_cache) glprogram->fpe_cache = fpe_NewCache();
-            glprogram =
-                fpe_CustomShader_DefaultVertex(glprogram, &vertex_state); // fetch from cache if exist or create it
+        program_t* base_program = glstate->glsl->glprogram;
+        GLuint program;
+        program_t* glprogram;
+        ngg_fpe_fast_t* fast = (ngg_fpe_fast_t*)base_program->ngg_fpe_fast;
+        if (!fast) {
+            fast = (ngg_fpe_fast_t*)malloc(sizeof(ngg_fpe_fast_t));
+            if (fast) {
+                fast->glprogram = NULL;
+                base_program->ngg_fpe_fast = fast;
+            }
+        }
+        if (fast && fast->glprogram &&
+            memcmp(&fast->state, glstate->fpe_state, sizeof(fpe_state_t)) == 0) {
+            // NGG: same raw FPE state on the same base program -> reuse resolution
+            glprogram = fast->glprogram;
             program = glprogram->id;
-        } else if (!fpe_state_is_zero(glstate->fpe_state)) {
-            fpe_state_t state;
-            fpe_ReleventState(&state, glstate->fpe_state, 0);
-            if (!fpe_IsEmpty(&state)) {
-                // need to create a new program for that...
-                DBG(DBGLOGD("GLSL program %d need customization => ", program);)
+        } else {
+            program = base_program->id;
+            glprogram = base_program;
+            if (glprogram->default_vertex) {
+                fpe_state_t vertex_state;
+                fpe_ReleventState_DefaultVertex(&vertex_state, glstate->fpe_state, glprogram->default_need);
                 if (!glprogram->fpe_cache) glprogram->fpe_cache = fpe_NewCache();
-                glprogram = fpe_CustomShader(glprogram, &state); // fetch from cache if exist or create it
+                glprogram =
+                    fpe_CustomShader_DefaultVertex(glprogram, &vertex_state); // fetch from cache if exist or create it
                 program = glprogram->id;
-                DBG(DBGLOGD("%d\n", program);)
+            } else if (!fpe_state_is_zero(glstate->fpe_state)) {
+                fpe_state_t state;
+                fpe_ReleventState(&state, glstate->fpe_state, 0);
+                if (!fpe_IsEmpty(&state)) {
+                    // need to create a new program for that...
+                    DBG(DBGLOGD("GLSL program %d need customization => ", program);)
+                    if (!glprogram->fpe_cache) glprogram->fpe_cache = fpe_NewCache();
+                    glprogram = fpe_CustomShader(glprogram, &state); // fetch from cache if exist or create it
+                    program = glprogram->id;
+                    DBG(DBGLOGD("%d\n", program);)
+                }
+            }
+            if (fast) {
+                memcpy(&fast->state, glstate->fpe_state, sizeof(fpe_state_t));
+                fast->glprogram = glprogram;
             }
         }
         if (glstate->gleshard->program != program) {
@@ -1172,26 +1207,26 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
     }
     program_t* glprogram = glstate->gleshard->glprogram;
     // Texture Unit managements
-    int need_hackfbo = 0;
-    int tu_idx = 0;
-    while (tu_idx < MAX_TEX && glprogram->texunits[tu_idx].type) {
-        // grab the uniform value
-        glprogram->texunits[tu_idx].req_tu = GetUniformi(glprogram, glprogram->texunits[tu_idx].id);
-        glprogram->texunits[tu_idx].act_tu = glprogram->texunits[tu_idx].req_tu;
-        ++tu_idx;
-    }
+    // NGG: texunits[].req_tu/act_tu are only consumed by the FBO-unbind
+    // workaround below, so skip this per-draw uniform fetch loop otherwise.
     if (globals4es.fbounbind && glstate->fbo.current_fb->id) {
         // check if need to unbind/bind fbo because texture is both attached and used
-        tu_idx = 0;
+        int tu_idx = 0;
         int need = 0;
         gltexture_t* tex = NULL;
         while (tu_idx < MAX_TEX && glprogram->texunits[tu_idx].type && !need) {
-            tex = glstate->texture.bound[glprogram->texunits[tu_idx].req_tu][glprogram->texunits[tu_idx].type - 1];
-            if (tex && tex->binded_fbo == glstate->fbo.current_fb->id) {
-                DBG(DBGLOGD("Texture %d is used on Uniform %s (%d) and binded on FBO %d Attachement=%s\n", tex->glname,
-                            GetUniformName(glprogram, glprogram->texunits[tu_idx].id), glprogram->texunits[tu_idx].id,
-                            glstate->fbo.current_fb->id, PrintEnum(tex->binded_attachment));)
-                need = 1;
+            // grab the uniform value
+            int req_tu = GetUniformi(glprogram, glprogram->texunits[tu_idx].id);
+            glprogram->texunits[tu_idx].req_tu = req_tu;
+            glprogram->texunits[tu_idx].act_tu = req_tu;
+            if (req_tu >= 0 && req_tu < MAX_TEX) {
+                tex = glstate->texture.bound[req_tu][glprogram->texunits[tu_idx].type - 1];
+                if (tex && tex->binded_fbo == glstate->fbo.current_fb->id) {
+                    DBG(DBGLOGD("Texture %d is used on Uniform %s (%d) and binded on FBO %d Attachement=%s\n", tex->glname,
+                                GetUniformName(glprogram, glprogram->texunits[tu_idx].id), glprogram->texunits[tu_idx].id,
+                                glstate->fbo.current_fb->id, PrintEnum(tex->binded_attachment));)
+                    need = 1;
+                }
             }
             ++tu_idx;
         }
@@ -1496,6 +1531,10 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
             if (v->enabled != enabled || (v->enabled && w->divisor)) {
                 dirty = 1;
                 v->enabled = (w->divisor) ? 0 : enabled;
+                if (v->enabled)
+                    glstate->gleshard->va_enabled_mask |= 1u << i;
+                else
+                    glstate->gleshard->va_enabled_mask &= ~(1u << i);
                 DBG(DBGLOGD("VertexAttribArray[%d]:%s, divisor=%d\n", i, (enabled) ? "Enable" : "Disable", w->divisor);)
                 if (v->enabled)
                     gles_glEnableVertexAttribArray(i);
@@ -1611,6 +1650,7 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
             vertexattrib_t* v = &glstate->gleshard->vertexattrib[i];
             if (v->enabled) {
                 v->enabled = 0;
+                glstate->gleshard->va_enabled_mask &= ~(1u << i);
                 DBG(DBGLOGD("VertexAttribArray[%d]:%s\n", i, "Disable");)
                 gles_glDisableVertexAttribArray(i);
             }
@@ -1622,9 +1662,13 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
     if (glstate->gleshard) {
         int maxva = hardext.maxvattrib;
         if (maxva > MAX_VATTRIB) maxva = MAX_VATTRIB;
-        for (int i = 0; i < maxva; ++i) {
-            if (prog_va_mask & (1u << i)) continue;
+        unsigned int valid = (maxva >= 32) ? 0xffffffffu : ((1u << maxva) - 1u);
+        unsigned int stale = glstate->gleshard->va_enabled_mask & valid & ~prog_va_mask;
+        while (stale) {
+            int i = __builtin_ctz(stale);
+            stale &= stale - 1u;
             vertexattrib_t* v = &glstate->gleshard->vertexattrib[i];
+            glstate->gleshard->va_enabled_mask &= ~(1u << i);
             if (v->enabled) {
                 v->enabled = 0;
                 gles_glDisableVertexAttribArray(i);
@@ -1642,6 +1686,8 @@ void realize_blitenv(int alpha) {
     }
     // set VertexAttrib if needed
     unboundBuffers();
+    unsigned int blit_mask = (hardext.maxvattrib >= 32) ? 0xffffffffu : ((1u << hardext.maxvattrib) - 1u);
+    glstate->gleshard->va_enabled_mask &= blit_mask;
     for (int i = 0; i < hardext.maxvattrib; i++) {
         vertexattrib_t* v = &glstate->gleshard->vertexattrib[i];
         // enable / disable Array if needed
@@ -1649,6 +1695,10 @@ void realize_blitenv(int alpha) {
             LOAD_GLES2(glEnableVertexAttribArray)
             LOAD_GLES2(glDisableVertexAttribArray);
             v->enabled = ((i < 2) ? 1 : 0);
+            if (v->enabled)
+                glstate->gleshard->va_enabled_mask |= 1u << i;
+            else
+                glstate->gleshard->va_enabled_mask &= ~(1u << i);
             if (v->enabled)
                 gles_glEnableVertexAttribArray(i);
             else

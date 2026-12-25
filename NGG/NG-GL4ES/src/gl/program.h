@@ -288,6 +288,8 @@ typedef struct {
     GLint samplersCube[MAX_TEX];
     // that will be an fpe_cache_t*
     void* fpe_cache;
+    // NGG: last FPE customization resolution for this base program
+    void* ngg_fpe_fast;
 
     uniforms_declarations declarations;
     int frag_data_changed;

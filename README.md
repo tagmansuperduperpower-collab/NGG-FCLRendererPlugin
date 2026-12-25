@@ -5,7 +5,7 @@ This is the **plugin application** for *Fold Craft Launcher*, *Zalith Launcher* 
 
 **lightRenDererv1** is a fork of **Krypton Wrapper / NG-GL4ES** by **BZLZHH** ([upstream](https://github.com/BZLZHH/NG-GL4ES)). Fork made by **sham**.
 
-Performance features (v53)
+Performance features (v54)
 ====
 
 - **Native Minecraft visuals by default.** v53 keeps the full native render
@@ -30,6 +30,10 @@ Performance features (v53)
 - **Shader/JIT fixes.** Active vertex attribute tracking is rebuilt on every
   program (re)link and unused attributes are disabled, removing stale-state
   draws and the v51 FPS regression.
+- **Leaner draw-call CPU path (v54).** GLSL-mode draws cache the previous
+  fixed-pipeline customization resolution per program, unused vertex-attribute
+  cleanup is skipped when the tracked enabled mask has no stale bits, and the
+  per-draw texture-unit uniform scan only runs for the FBO-unbind workaround.
 
 Tuning
 ====

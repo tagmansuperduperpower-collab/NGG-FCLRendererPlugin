@@ -327,6 +327,10 @@ void deleteProgram(program_t* glprogram, khint_t k_program) {
     if (glprogram->cache.cache) free(glprogram->cache.cache);
     // clean fpe cache if it exist
     if (glprogram->fpe_cache) fpe_disposeCache((fpe_cache_t*)glprogram->fpe_cache, 1);
+    if (glprogram->ngg_fpe_fast) {
+        free(glprogram->ngg_fpe_fast);
+        glprogram->ngg_fpe_fast = NULL;
+    }
     // delete program
     kh_del(programlist, glstate->glsl->programs, k_program);
     free(glprogram);
@@ -716,6 +720,15 @@ static void clear_program(program_t* glprogram) {
         glprogram->uniformloc = kh_init(uniformloc);
     }
     glprogram->cache.size = 0; // reset cache buffer
+    // NGG: relink invalidates any FPE-customized child programs and resolution cache
+    if (glprogram->fpe_cache) {
+        fpe_disposeCache((fpe_cache_t*)glprogram->fpe_cache, 1);
+        glprogram->fpe_cache = NULL;
+    }
+    if (glprogram->ngg_fpe_fast) {
+        free(glprogram->ngg_fpe_fast);
+        glprogram->ngg_fpe_fast = NULL;
+    }
     // NGG: relink starts from an empty vertex-attribute set. Leaving stale
     // va_mask/va_size bits enabled attributes from the old program forever.
     glprogram->va_mask = 0;
