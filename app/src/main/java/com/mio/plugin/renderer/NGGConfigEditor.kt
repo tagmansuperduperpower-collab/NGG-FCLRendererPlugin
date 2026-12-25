@@ -12,6 +12,7 @@ class NGGConfigEditor {
         private var NGG_DIRECTORY_PATH = Environment.getExternalStorageDirectory().path + "/NGG"
         private var CONFIG_FILE_PATH = "$NGG_DIRECTORY_PATH/config.json"
         var LOG_FILE_PATH = "$NGG_DIRECTORY_PATH/latest.log"
+        var NGG_LOG_FILE_PATH = "$NGG_DIRECTORY_PATH/ngg.log"
 
         private var configJson: JSONObject? = null
 

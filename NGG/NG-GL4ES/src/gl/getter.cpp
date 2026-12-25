@@ -373,7 +373,7 @@ extern "C"
         errorShim(GL_NO_ERROR);
         switch (name) {
         case GL_VERSION:
-            return (const GLubyte*)"lightRenDererv1 3.1";
+            return (const GLubyte*)"lightRenDererv1 3.2";
         case GL_EXTENSIONS:
             BuildExtensionsList();
             return glstate->extensions;

@@ -716,6 +716,10 @@ static void clear_program(program_t* glprogram) {
         glprogram->uniformloc = kh_init(uniformloc);
     }
     glprogram->cache.size = 0; // reset cache buffer
+    // NGG: relink starts from an empty vertex-attribute set. Leaving stale
+    // va_mask/va_size bits enabled attributes from the old program forever.
+    glprogram->va_mask = 0;
+    memset(glprogram->va_size, 0, sizeof(glprogram->va_size));
 }
 
 static void fill_program(program_t* glprogram) {
@@ -733,6 +737,9 @@ static void fill_program(program_t* glprogram) {
 
     // init bluitin emulation first
     builtin_Init(glprogram);
+    // NGG: rebuild the active-attribute table from scratch every fill.
+    glprogram->va_mask = 0;
+    memset(glprogram->va_size, 0, sizeof(glprogram->va_size));
     // Grab all Uniform
     gles_glGetProgramiv(glprogram->id, GL_ACTIVE_UNIFORMS, &n);
     gles_glGetProgramiv(glprogram->id, GL_ACTIVE_UNIFORM_MAX_LENGTH, &maxsize);

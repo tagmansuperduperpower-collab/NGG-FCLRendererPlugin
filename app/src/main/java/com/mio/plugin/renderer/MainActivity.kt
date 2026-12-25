@@ -41,6 +41,19 @@ class MainActivity : Activity() {
     private val REQUEST_CODE_PERMISSION = 0x00099
     private val REQUEST_CODE = 12
 
+    // G1GC flags tuned for low-end phones. The launcher controls -Xms/-Xmx and
+    // -XX:ActiveProcessorCount (it filters them from user args), so those are
+    // intentionally left out.
+    private val recommendedJvmArgs =
+        "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=100 " +
+        "-XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch " +
+        "-XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M " +
+        "-XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 " +
+        "-XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 " +
+        "-XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 " +
+        "-XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 " +
+        "-XX:ParallelGCThreads=4 -XX:ConcGCThreads=1"
+
     private var ANGLESwitcher: MaterialSwitch? = null
     
     private val client = OkHttpClient()
@@ -183,24 +196,40 @@ class MainActivity : Activity() {
         }
 
         val shareLogButton = MaterialButton(this).apply {
-            text = "Share Log File"
+            text = "Share Log Files"
             setOnClickListener {
-                val logFile = File(NGGConfigEditor.LOG_FILE_PATH)
-                if (!logFile.exists()) {
+                val logFiles = listOf(
+                    File(NGGConfigEditor.LOG_FILE_PATH),
+                    File(NGGConfigEditor.NGG_LOG_FILE_PATH)
+                ).filter { it.exists() }
+                if (logFiles.isEmpty()) {
                     Toast.makeText(context, "Log file does not exist!", Toast.LENGTH_SHORT).show()
                 } else {
                     try {
-                        val fileUri = FileProvider.getUriForFile(
-                            context,
-                            "$packageName.fileprovider",
-                            logFile
-                        )
-                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_STREAM, fileUri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        val uris = ArrayList<Uri>()
+                        logFiles.forEach { file ->
+                            uris.add(
+                                FileProvider.getUriForFile(
+                                    context,
+                                    "$packageName.fileprovider",
+                                    file
+                                )
+                            )
                         }
-                        startActivity(Intent.createChooser(shareIntent, "Share Log File"))
+                        val shareIntent = if (uris.size == 1) {
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_STREAM, uris[0])
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                        } else {
+                            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                                type = "text/plain"
+                                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                        }
+                        startActivity(Intent.createChooser(shareIntent, "Share Log Files"))
                     } catch (e: Exception) {
                         e.printStackTrace()
                         Toast.makeText(context, "Failed to share log file!", Toast.LENGTH_SHORT).show()
@@ -243,6 +272,7 @@ class MainActivity : Activity() {
             addView(divider)
             addView(horizontalInnerLayout)
             addView(angleDisabledHint)
+            addView(buildPerformanceSection())
             addView(divider2)
             addView(goToWebsiteButton.apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -263,6 +293,145 @@ class MainActivity : Activity() {
         setContentView(scrollView)
 
         refreshConfig()
+    }
+
+    private fun configIntOr(name: String, def: Int): Int {
+        val v = NGGConfigEditor.configGetInt(name)
+        return if (v >= 0) v else def
+    }
+
+    private fun perfRow(label: String, control: View): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 12.dpToPx() }
+            addView(MaterialTextView(this@MainActivity).apply {
+                text = label
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            control.layoutParams = LinearLayout.LayoutParams(120.dpToPx(), ViewGroup.LayoutParams.WRAP_CONTENT)
+            addView(control)
+        }
+    }
+
+    private fun numberInput(value: Int, description: String): EditText {
+        return EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            setText(value.toString())
+            contentDescription = description
+        }
+    }
+
+    private fun buildPerformanceSection(): LinearLayout {
+        val section = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 60.dpToPx()
+                bottomMargin = 20.dpToPx()
+            }
+        }
+
+        val scaleInput = numberInput(configIntOr("upscale_scale", 70), "Upscale scale percent")
+        val sharpInput = numberInput(configIntOr("upscale_sharpness", 25), "Sharpness percent")
+        val targetInput = numberInput(configIntOr("adpf_target_ms", 10), "ADPF target milliseconds")
+        val adpfSwitch = MaterialSwitch(this).apply {
+            isChecked = configIntOr("adpf", 1) != 0
+            contentDescription = "ADPF frame hints"
+        }
+        val bigcoreSwitch = MaterialSwitch(this).apply {
+            isChecked = configIntOr("bigcore", 1) != 0
+            contentDescription = "Big-core render thread affinity"
+        }
+
+        val title = MaterialTextView(this).apply {
+            text = "Performance (restart game to apply)"
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
+            gravity = Gravity.CENTER
+        }
+        val hint = MaterialTextView(this).apply {
+            text = "Spatial FSR-style upscaler + sharpening, ADPF frame hints and big-core affinity. " +
+                "Set scale to 0 to disable the upscaler; 70 keeps a 30% fill-rate saving."
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+            setTextColor(MaterialColors.getColor(this@MainActivity, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 8.dpToPx() }
+        }
+
+        val saveButton = MaterialButton(this).apply {
+            text = "Save Performance Settings"
+            setOnClickListener {
+                if (!hasAllFilesPermission) {
+                    Toast.makeText(this@MainActivity, "Storage permission is required to save settings", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val scale = (scaleInput.text.toString().toIntOrNull() ?: 70).coerceIn(0, 100)
+                val sharp = (sharpInput.text.toString().toIntOrNull() ?: 25).coerceIn(0, 200)
+                val target = (targetInput.text.toString().toIntOrNull() ?: 10).coerceIn(4, 33)
+                NGGConfigEditor.configSetInt("upscale_scale", scale)
+                NGGConfigEditor.configSetInt("upscale_sharpness", sharp)
+                NGGConfigEditor.configSetInt("adpf_target_ms", target)
+                NGGConfigEditor.configSetInt("adpf", if (adpfSwitch.isChecked) 1 else 0)
+                NGGConfigEditor.configSetInt("bigcore", if (bigcoreSwitch.isChecked) 1 else 0)
+                NGGConfigEditor.configSaveToFile()
+                Toast.makeText(this@MainActivity, "Saved. Restart the game to apply.", Toast.LENGTH_LONG).show()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 24.dpToPx() }
+        }
+
+        val jvmButton = MaterialButton(this).apply {
+            text = "Copy Recommended JVM Args"
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("lightRenDererv1 JVM args", recommendedJvmArgs))
+                Toast.makeText(
+                    this@MainActivity,
+                    "Copied. Paste in launcher Java args (leave RAM setting alone).",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 16.dpToPx() }
+        }
+
+        val jvmHint = MaterialTextView(this).apply {
+            text = "JVM tips: G1GC low-pause flags tuned for low-end phones. The launcher sets " +
+                "-Xms/-Xmx and -XX:ActiveProcessorCount itself; paste these in the launcher's Java arguments " +
+                "or the instance's jvmArgs."
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+            setTextColor(MaterialColors.getColor(this@MainActivity, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 8.dpToPx() }
+        }
+
+        section.addView(title)
+        section.addView(hint)
+        section.addView(perfRow("Upscale scale % (0 off, 30-100)", scaleInput))
+        section.addView(perfRow("Sharpness % (25 = 0.25)", sharpInput))
+        section.addView(perfRow("ADPF target ms (4-33)", targetInput))
+        section.addView(perfRow("ADPF frame hints", adpfSwitch))
+        section.addView(perfRow("Big-core render thread", bigcoreSwitch))
+        section.addView(saveButton)
+        section.addView(jvmButton)
+        section.addView(jvmHint)
+        return section
     }
 
     private fun checkPermission() {

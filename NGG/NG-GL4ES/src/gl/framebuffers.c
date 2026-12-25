@@ -16,6 +16,7 @@
 #ifdef NGG_USE_RUST
 #include "ngg_rust.h"
 #endif
+#include "ngg_upscale.h"
 
 // #define DEBUG
 #ifdef DEBUG
@@ -44,6 +45,15 @@ static void fpe_mark_texture_dirty(gltexture_t* tex) {
         }
     }
     glstate->fpe_bound_changed = max;
+}
+
+int ngg_framebuffer_tracked(const void* fbv) {
+    if (!fbv || !glstate || !glstate->fbo.framebufferlist) return 0;
+    khash_t(framebufferlist_t)* list = glstate->fbo.framebufferlist;
+    for (khint_t k = kh_begin(list); k != kh_end(list); ++k) {
+        if (kh_exist(list, k) && (const void*)kh_value(list, k) == fbv) return 1;
+    }
+    return 0;
 }
 
 glframebuffer_t* find_framebuffer(GLuint framebuffer) {
@@ -182,6 +192,7 @@ void APIENTRY_GL4ES gl4es_glDeleteFramebuffers(GLsizei n, GLuint* framebuffers) 
                     if (glstate->fbo.fbo_draw == fb) {
                         glstate->fbo.fbo_draw = 0;
                     }
+                    ngg_upscale_on_fbo_deleted(fb);
                     free(fb);
                     kh_del(framebufferlist_t, glstate->fbo.framebufferlist, k);
                 }
@@ -285,6 +296,7 @@ void APIENTRY_GL4ES gl4es_glBindFramebuffer(GLenum target, GLuint framebuffer) {
     if (framebuffer == 0) framebuffer = glstate->fbo.mainfbo_fbo;
 
     glstate->fbo.current_fb = fb;
+    ngg_upscale_on_bind(fb);
 
     gles_glBindFramebuffer(target, framebuffer);
     if (!globals4es.noerror) {
@@ -499,11 +511,15 @@ void APIENTRY_GL4ES gl4es_glFramebufferTexture2D(GLenum target, GLenum attachmen
             LOGE("texture for FBO not found, name=%u\n", texture);
         } else {
             texture = tex->glname;
-            tex->fbtex_ratio = (globals4es.fbtexscale > 0.0f) ? globals4es.fbtexscale : 0.0f;
+            float ngg_ratio = ngg_upscale_attachment_ratio(fb, tex, attachment, textarget, level);
+            int ngg_same_attach =
+                (ngg_ratio > 0.0f && tex->binded_fbo == (int)fb->id && tex->binded_attachment == attachment);
+            tex->fbtex_ratio = (globals4es.fbtexscale > 0.0f) ? globals4es.fbtexscale : ngg_ratio;
 
             // check if texture was shrunk or if fb texture is being scaled...
-            if (globals4es.fbtexscale > 0.0f || tex->shrink || tex->useratio ||
-                (tex->adjust && (hardext.npot == 1 || hardext.npot == 2) && !globals4es.potframebuffer)) {
+            if (!ngg_same_attach &&
+                (tex->fbtex_ratio > 0.0f || tex->shrink || tex->useratio ||
+                (tex->adjust && (hardext.npot == 1 || hardext.npot == 2) && !globals4es.potframebuffer))) {
                 LOGD("%s texture for FBO\n",
                      (tex->useratio) ? "going back to npot size pot'ed" : "unshrinking shrinked");
                 if (tex->shrink || tex->useratio) {
@@ -573,6 +589,7 @@ void APIENTRY_GL4ES gl4es_glFramebufferTexture2D(GLenum target, GLenum attachmen
             }
             twidth = tex->nwidth;
             theight = tex->nheight;
+            ngg_upscale_attachment_post(fb, tex, attachment);
             /*           if ((tex->width<32) || (tex->height<32)) {
                            SHUT_LOGD("LIBGL: enlarging too-small texture for FBO\n");
                            tex->nwidth = (tex->nwidth<32)?32:tex->nwidth;

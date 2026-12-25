@@ -10,12 +10,49 @@ Features
 
 1. Capability to handle more advanced shaders;  
 2. Capability to run Minecraft in almost all versions;
-3. More advanced OpenGL features.
+3. More advanced OpenGL features;
+4. Fast-path GLSL conversion, program-binary and shader caches, lazy VBO mirror, uniform location cache and sync fences;
+5. **Spatial FSR-1-style upscaler (EASU + RCAS)** in an EGL swap shim shipped as `libEGL.so` next to `libng_gl4es.so`. It detects Minecraft's main framebuffer, renders the world at a lower scale and upscales before presentation. Default 70%; configurable or disable with `upscale_scale=0`;
+6. ADPF frame hints and big-core render-thread affinity for low-end phones;
+7. Rebuilt vertex-attribute tracking on every link (prevents stale attribute state).
+
+**Note:** the upscaler is spatial (FSR 1 style). Minecraft 1.20.1 has no motion vectors or TAA history, so temporal FSR 3.1 is not possible.
+
+Performance settings
+====
+
+Edit in the plugin app's Performance section, or write integers to `/sdcard/NGG/config.json`:
+
+- `upscale_scale`: `70` default; `0` or `100` turns the upscaler off; `30`-`99` sets render scale.
+- `upscale_sharpness`: `25` default (percent, `25` = 0.25; 0-200 = 0.0-2.0).
+- `adpf`: `1` default; `0` disables ADPF frame hints (Android 13+).
+- `adpf_target_ms`: `10` default (4-33 ms).
+- `bigcore`: `1` default; pins the render thread to the highest-capacity CPU cluster.
+
+Restart Minecraft after changing these. Environment overrides are also
+available: `NGG_UPSCALE`, `NGG_SHARPNESS`, `NGG_ADPF`, `NGG_BIGCORE`,
+`NGG_ADPF_TARGET_MS`.
+
+At lower scales the GUI (drawn into the same main framebuffer in 1.20.1) is
+upscaled too, so text looks softer. Raise the scale or set it to `0` for native
+resolution.
+
+Recommended JVM arguments (copy from the app button):
+
+```
+-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=100 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -XX:ParallelGCThreads=4 -XX:ConcGCThreads=1
+```
+
+Paste into the launcher's Java arguments or the instance `jvmArgs`. The
+launcher manages `-Xms`/`-Xmx` and `-XX:ActiveProcessorCount`; leave them out.
 
 Build
 ====
 
 CMake
+
+The EGL shim (`libEGL.so`) is built from `NGG/egl_shim/egl_shim.c` and placed in
+the APK's `lib/arm64-v8a/` together with `libng_gl4es.so`.
 
 License
 ====

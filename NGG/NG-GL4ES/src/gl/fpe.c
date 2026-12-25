@@ -1475,9 +1475,10 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
 #undef GO
     }
     // set VertexAttrib if needed
-    unsigned int va_mask = glprogram->va_mask;
+    unsigned int prog_va_mask = glprogram->va_mask;
     if (hardext.maxvattrib < 32)
-        va_mask &= (1u << hardext.maxvattrib) - 1u;
+        prog_va_mask &= (1u << hardext.maxvattrib) - 1u;
+    unsigned int va_mask = prog_va_mask;
     while (va_mask) {
         int i = __builtin_ctz(va_mask);
         va_mask &= va_mask - 1u;
@@ -1611,6 +1612,21 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
             if (v->enabled) {
                 v->enabled = 0;
                 DBG(DBGLOGD("VertexAttribArray[%d]:%s\n", i, "Disable");)
+                gles_glDisableVertexAttribArray(i);
+            }
+        }
+    }
+    // NGG: attributes not referenced by the current program may still be
+    // enabled on the native GLES side (e.g. stale after relink). Disable them
+    // so unused arrays cannot read bogus/out-of-bounds buffer data.
+    if (glstate->gleshard) {
+        int maxva = hardext.maxvattrib;
+        if (maxva > MAX_VATTRIB) maxva = MAX_VATTRIB;
+        for (int i = 0; i < maxva; ++i) {
+            if (prog_va_mask & (1u << i)) continue;
+            vertexattrib_t* v = &glstate->gleshard->vertexattrib[i];
+            if (v->enabled) {
+                v->enabled = 0;
                 gles_glDisableVertexAttribArray(i);
             }
         }
