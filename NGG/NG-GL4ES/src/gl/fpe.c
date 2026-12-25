@@ -824,15 +824,16 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type, 
     DBG(DBGLOGD("fpe_glDrawElements(%s, %d, %s, %p), program=%d, instanceID=%u\n", PrintEnum(mode), count,
                 PrintEnum(type), indices, glstate->glsl->program, glstate->instanceID);)
     scratch_t scratch = {0};
+    glbuffer_t* eb = glstate->vao->elements;
+    int eb_offset = (eb && eb->real_buffer && eb->no_mirror);
     realize_glenv(mode == GL_POINTS, 0, count, type, indices, &scratch);
     LOAD_GLES(glDrawElements);
     int use_vbo = 0;
-    glbuffer_t* eb = glstate->vao->elements;
     if (eb && eb->real_buffer &&
-        (eb->no_mirror || (indices >= eb->data && indices <= (void*)((char*)eb->data + eb->size)))) {
+        (eb_offset || (indices >= eb->data && indices <= (void*)((char*)eb->data + eb->size)))) {
         use_vbo = 1;
         bindBuffer(GL_ELEMENT_ARRAY_BUFFER, eb->real_buffer);
-        indices = (GLvoid*)((uintptr_t)indices - (eb->no_mirror ? 0 : (uintptr_t)eb->data));
+        indices = (GLvoid*)((uintptr_t)indices - (eb_offset ? 0 : (uintptr_t)eb->data));
         DBG(DBGLOGD("Using VBO %d for indices\n", eb->real_buffer);)
     }
     realize_bufferIndex();
@@ -895,17 +896,18 @@ void APIENTRY_GL4ES fpe_glDrawElementsInstanced(GLenum mode, GLsizei count, GLen
     LOAD_GLES(glDrawElements);
     LOAD_GLES2(glVertexAttrib4fv);
     scratch_t scratch = {0};
+    glbuffer_t* eb = glstate->vao->elements;
+    int eb_offset = (eb && eb->real_buffer && eb->no_mirror);
     realize_glenv(mode == GL_POINTS, 0, count, type, indices, &scratch);
     program_t* glprogram = glstate->gleshard->glprogram;
     int use_vbo = 0;
     void* inds;
     GLfloat tmp[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    glbuffer_t* eb = glstate->vao->elements;
     if (eb && eb->real_buffer &&
-        (eb->no_mirror || (indices >= eb->data && indices <= (void*)((char*)eb->data + eb->size)))) {
+        (eb_offset || (indices >= eb->data && indices <= (void*)((char*)eb->data + eb->size)))) {
         use_vbo = 1;
         bindBuffer(GL_ELEMENT_ARRAY_BUFFER, eb->real_buffer);
-        inds = (void*)((uintptr_t)indices - (eb->no_mirror ? 0 : (uintptr_t)eb->data));
+        inds = (void*)((uintptr_t)indices - (eb_offset ? 0 : (uintptr_t)eb->data));
     } else {
         inds = (void*)indices;
         bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -1557,6 +1559,10 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
                             imin = first;
                             imax = count;
                         } else {
+                            if (glstate->vao->elements && glstate->vao->elements->no_mirror) {
+                                buffer_ensure_mirror(glstate->vao->elements, 1);
+                                indices = (const char*)glstate->vao->elements->data + (uintptr_t)indices;
+                            }
                             if (type == GL_UNSIGNED_INT)
                                 getminmax_indices_ui(indices, &imax, &imin, count);
                             else

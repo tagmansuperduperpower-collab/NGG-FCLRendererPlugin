@@ -147,6 +147,9 @@ void APIENTRY_GL4ES gl4es_glGenBuffers(GLsizei n, GLuint* buffers) {
         buff->mapped = 0;
         buff->real_buffer = 0;
         buff->no_mirror = 0;
+        buff->real_mapped = 0;
+        buff->map_target = 0;
+        buff->map_ptr = NULL;
     }
 }
 
@@ -192,6 +195,9 @@ void APIENTRY_GL4ES gl4es_glBindBuffer(GLenum target, GLuint buffer) {
             buff->mapped = 0;
             buff->real_buffer = 0;
             buff->no_mirror = 0;
+            buff->real_mapped = 0;
+            buff->map_target = 0;
+            buff->map_ptr = NULL;
         } else {
             buff = kh_value(list, k);
             buff->type = target; // TODO: check if old binding?
@@ -207,6 +213,7 @@ void APIENTRY_GL4ES gl4es_glBindBuffer(GLenum target, GLuint buffer) {
 // (and populated from the GPU when the old contents matter).
 void buffer_ensure_mirror(glbuffer_t* buff, int need_read) {
     if (!buff || !buff->no_mirror) return;
+    if (buff->real_mapped) return; // cannot rebuild the mirror while mapped on the GPU
     buff->no_mirror = 0;
     size_t alloc_size = (buff->size > 0) ? (size_t)buff->size : 1;
     buff->data = calloc(1, alloc_size);
@@ -244,6 +251,10 @@ void APIENTRY_GL4ES gl4es_glBufferData(GLenum target, GLsizeiptr size, const GLv
     if (buff == NULL) {
         errorShim(GL_INVALID_OPERATION);
         LOGE("Warning, null buffer for target=0x%04X for glBufferData\n", target);
+        return;
+    }
+    if (buff->real_mapped) {
+        errorShim(GL_INVALID_OPERATION);
         return;
     }
     if (target == GL_ARRAY_BUFFER) VaoSharedClear(glstate->vao);
@@ -324,6 +335,10 @@ void APIENTRY_GL4ES gl4es_glNamedBufferData(GLuint buffer, GLsizeiptr size, cons
         errorShim(GL_INVALID_OPERATION);
         return;
     }
+    if (buff->real_mapped) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
     if (buff->data) {
         free(buff->data);
         buff->data = NULL;
@@ -399,6 +414,10 @@ void APIENTRY_GL4ES gl4es_glBufferSubData(GLenum target, GLintptr offset, GLsize
         DBG(SHUT_LOGD("LIBGL: Warning, null buffer for target=0x%04X for glBufferSubData\n", target);)
         return;
     }
+    if (buff->real_mapped) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
 
     if (target == GL_ARRAY_BUFFER) VaoSharedClear(glstate->vao);
 
@@ -424,6 +443,10 @@ void APIENTRY_GL4ES gl4es_glNamedBufferSubData(GLuint buffer, GLintptr offset, G
     DBG(SHUT_LOGD("glNamedBufferSubData(%u, %p, %zi, %p)\n", buffer, (void*)offset, size, data);)
     glbuffer_t* buff = getbuffer_id(buffer);
     if (buff == NULL) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
+    if (buff->real_mapped) {
         errorShim(GL_INVALID_OPERATION);
         return;
     }
@@ -521,10 +544,10 @@ static void bufferGetParameteriv(glbuffer_t* buff, GLenum value, GLint* data) {
         data[0] = (buff->mapped) ? GL_TRUE : GL_FALSE;
         break;
     case GL_BUFFER_MAP_LENGTH:
-        data[0] = (buff->mapped) ? buff->size : 0;
+        data[0] = (buff->mapped) ? (buff->ranged ? buff->length : buff->size) : 0;
         break;
     case GL_BUFFER_MAP_OFFSET:
-        data[0] = 0;
+        data[0] = (buff->mapped && buff->ranged) ? buff->offset : 0;
         break;
     case GL_BUFFER_SIZE:
         data[0] = buff->size;
@@ -562,6 +585,78 @@ void APIENTRY_GL4ES gl4es_glGetNamedBufferParameteriv(GLuint buffer, GLenum valu
     bufferGetParameteriv(buff, value, data);
 }
 
+// NGG: a VBO that only lives on the GPU can be mapped through the native GLES
+// driver directly. This avoids rebuilding a full CPU mirror (and reading the
+// old contents back from the GPU) for streaming vertex/index buffers.
+#define NGG_MAP_ES3_BITS                                                                                               \
+    (GL_MAP_READ_BIT | GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT |                 \
+     GL_MAP_FLUSH_EXPLICIT_BIT | GL_MAP_UNSYNCHRONIZED_BIT)
+
+static int ngg_native_map_supported(glbuffer_t* buff, GLenum target) {
+    if (!ngg_rust_enabled() || hardext.esversion < 3) return 0;
+    if (!buff || buff->mapped || buff->real_mapped || !buff->real_buffer || !buff->no_mirror) return 0;
+    if (glstate->list.compiling || glstate->list.pending) return 0;
+    return target == GL_ARRAY_BUFFER || target == GL_ELEMENT_ARRAY_BUFFER || target == GL_UNIFORM_BUFFER ||
+           target == GL_COPY_READ_BUFFER || target == GL_COPY_WRITE_BUFFER || target == GL_TEXTURE_BUFFER ||
+           target == GL_PIXEL_PACK_BUFFER || target == GL_PIXEL_UNPACK_BUFFER || target == GL_DRAW_INDIRECT_BUFFER;
+}
+
+static void* ngg_try_native_map(glbuffer_t* buff, GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access) {
+    if (!ngg_native_map_supported(buff, target)) return NULL;
+    if ((access & ~NGG_MAP_ES3_BITS) || !(access & (GL_MAP_READ_BIT | GL_MAP_WRITE_BIT))) return NULL;
+    if (offset < 0 || length <= 0 || offset + length > buff->size) return NULL;
+    LOAD_GLES(glMapBufferRange);
+    LOAD_GLES(glUnmapBuffer);
+    if (!gles_glMapBufferRange || !gles_glUnmapBuffer) return NULL;
+    bindBuffer(target, buff->real_buffer);
+    void* p = gles_glMapBufferRange(target, offset, length, access);
+    if (!p) {
+        LOAD_GLES(glGetError);
+        if (gles_glGetError) gles_glGetError(); // discard the failed native attempt before falling back
+        return NULL;
+    }
+    buff->real_mapped = 1;
+    buff->map_target = target;
+    buff->map_ptr = p;
+    buff->mapped = 1;
+    buff->ranged = 1;
+    buff->offset = offset;
+    buff->length = length;
+    buff->access = (GLint)access;
+    return p;
+}
+
+static void* ngg_try_native_map_full(glbuffer_t* buff, GLenum target, GLenum access) {
+    GLbitfield flags;
+    if (access == GL_READ_ONLY)
+        flags = GL_MAP_READ_BIT;
+    else if (access == GL_WRITE_ONLY)
+        flags = GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT;
+    else if (access == GL_READ_WRITE)
+        flags = GL_MAP_READ_BIT | GL_MAP_WRITE_BIT;
+    else
+        return NULL;
+    if (!buff || buff->size <= 0) return NULL;
+    return ngg_try_native_map(buff, target, 0, buff->size, flags);
+}
+
+static GLboolean ngg_native_unmap(glbuffer_t* buff, GLenum target) {
+    if (!buff || !buff->real_mapped) return GL_FALSE;
+    LOAD_GLES(glUnmapBuffer);
+    GLboolean ret = GL_FALSE;
+    if (gles_glUnmapBuffer) {
+        GLenum tgt = buff->map_target ? buff->map_target : target;
+        bindBuffer(tgt, buff->real_buffer);
+        ret = gles_glUnmapBuffer(tgt);
+    }
+    buff->real_mapped = 0;
+    buff->map_target = 0;
+    buff->map_ptr = NULL;
+    buff->mapped = 0;
+    buff->ranged = 0;
+    return ret;
+}
+
 void* APIENTRY_GL4ES gl4es_glMapBuffer(GLenum target, GLenum access) {
     DBG(SHUT_LOGD("glMapBuffer(%s, %s)\n", PrintEnum(target), PrintEnum(access));)
     if (!buffer_target(target)) {
@@ -579,6 +674,11 @@ void* APIENTRY_GL4ES gl4es_glMapBuffer(GLenum target, GLenum access) {
     if (buff->mapped) {
         errorShim(GL_INVALID_OPERATION);
         return NULL;
+    }
+    void* mapped = ngg_try_native_map_full(buff, target, access);
+    if (mapped) {
+        noerrorShim();
+        return mapped;
     }
     buff->access = access; // not used
     buffer_ensure_mirror(buff, access != GL_WRITE_ONLY);
@@ -602,6 +702,11 @@ void* APIENTRY_GL4ES gl4es_glMapNamedBuffer(GLuint buffer, GLenum access) {
     if (buff->mapped) {
         errorShim(GL_INVALID_OPERATION);
         return NULL;
+    }
+    void* mapped = ngg_try_native_map_full(buff, buff->type, access);
+    if (mapped) {
+        noerrorShim();
+        return mapped;
     }
     buff->access = access; // not used
     buffer_ensure_mirror(buff, access != GL_WRITE_ONLY);
@@ -636,6 +741,8 @@ GLboolean APIENTRY_GL4ES gl4es_glUnmapBuffer(GLenum target) {
         return GL_FALSE;
     }
     noerrorShim();
+
+    if (buff->real_mapped) return ngg_native_unmap(buff, target);
 
     if (buff->real_buffer &&
         (target == GL_ARRAY_BUFFER || target == GL_ELEMENT_ARRAY_BUFFER || target == GL_UNIFORM_BUFFER ||
@@ -676,6 +783,8 @@ GLboolean APIENTRY_GL4ES gl4es_glUnmapNamedBuffer(GLuint buffer) {
     glbuffer_t* buff = getbuffer_id(buffer);
     if (buff == NULL) return GL_FALSE; // Should generate an error!
     noerrorShim();
+
+    if (buff->real_mapped) return ngg_native_unmap(buff, buff->map_target);
 
     if (buff->real_buffer &&
         (buff->type == GL_ARRAY_BUFFER || buff->type == GL_ELEMENT_ARRAY_BUFFER || buff->type == GL_UNIFORM_BUFFER ||
@@ -725,6 +834,10 @@ void APIENTRY_GL4ES gl4es_glGetBufferSubData(GLenum target, GLintptr offset, GLs
         errorShim(GL_INVALID_VALUE);
         return;
     }
+    if (buff->real_mapped) {
+        errorShim(GL_INVALID_OPERATION);
+        return;
+    }
     buffer_ensure_mirror(buff, 1);
     if (!buff->data) {
         errorShim(GL_OUT_OF_MEMORY);
@@ -743,6 +856,10 @@ void APIENTRY_GL4ES gl4es_glGetNamedBufferSubData(GLuint buffer, GLintptr offset
     }
     if (offset < 0 || size < 0 || offset + size > buff->size || !data) {
         errorShim(GL_INVALID_VALUE);
+        return;
+    }
+    if (buff->real_mapped) {
+        errorShim(GL_INVALID_OPERATION);
         return;
     }
     buffer_ensure_mirror(buff, 1);
@@ -769,7 +886,7 @@ void APIENTRY_GL4ES gl4es_glGetBufferPointerv(GLenum target, GLenum pname, GLvoi
     if (!buff->mapped) {
         params[0] = NULL;
     } else {
-        params[0] = buff->data;
+        params[0] = buff->real_mapped ? buff->map_ptr : buff->data;
     }
 }
 void APIENTRY_GL4ES gl4es_glGetNamedBufferPointerv(GLuint buffer, GLenum pname, GLvoid** params) {
@@ -783,7 +900,7 @@ void APIENTRY_GL4ES gl4es_glGetNamedBufferPointerv(GLuint buffer, GLenum pname, 
     if (!buff->mapped) {
         params[0] = NULL;
     } else {
-        params[0] = buff->data;
+        params[0] = buff->real_mapped ? buff->map_ptr : buff->data;
     }
 }
 
@@ -808,6 +925,11 @@ void* APIENTRY_GL4ES gl4es_glMapBufferRange(GLenum target, GLintptr offset, GLsi
         return NULL;
     }
     buff->access = access;
+    void* mapped = ngg_try_native_map(buff, target, offset, length, access);
+    if (mapped) {
+        noerrorShim();
+        return mapped;
+    }
     {
         int need_read = !(access & GL_MAP_INVALIDATE_BUFFER_BIT) && !(access & GL_MAP_INVALIDATE_RANGE_BIT);
         buffer_ensure_mirror(buff, need_read);
@@ -837,6 +959,25 @@ void APIENTRY_GL4ES gl4es_glFlushMappedBufferRange(GLenum target, GLintptr offse
     glbuffer_t* buff = getbuffer_buffer(target);
     if (!buff) {
         errorShim(GL_INVALID_VALUE);
+        return;
+    }
+    if (buff->real_mapped) {
+        if (!(buff->access & GL_MAP_FLUSH_EXPLICIT_BIT_EXT)) {
+            errorShim(GL_INVALID_OPERATION);
+            return;
+        }
+        if (offset < 0 || length <= 0 || offset + length > buff->length ||
+            buff->offset + offset + length > buff->size) {
+            errorShim(GL_INVALID_VALUE);
+            return;
+        }
+        LOAD_GLES(glFlushMappedBufferRange);
+        if (gles_glFlushMappedBufferRange) {
+            GLenum tgt = buff->map_target ? buff->map_target : target;
+            bindBuffer(tgt, buff->real_buffer);
+            gles_glFlushMappedBufferRange(tgt, offset, length);
+        }
+        noerrorShim();
         return;
     }
     if (!buff->mapped || !buff->ranged || !(buff->access & GL_MAP_FLUSH_EXPLICIT_BIT_EXT)) {
@@ -880,6 +1021,10 @@ void APIENTRY_GL4ES gl4es_glCopyBufferSubData(GLenum readTarget, GLenum writeTar
 
     if (!readbuff || !writebuff) {
         errorShim(GL_INVALID_VALUE);
+        return;
+    }
+    if (readbuff->real_mapped || writebuff->real_mapped) {
+        errorShim(GL_INVALID_OPERATION);
         return;
     }
     if (readOffset < 0 || writeOffset < 0 || size < 0 || readOffset + size > readbuff->size ||

@@ -28,6 +28,14 @@ static const void* ngg_elements_ptr(const void* indices) {
     return (const void*)((const char*)eb->data + (uintptr_t)indices);
 }
 
+// NGG: direct element draws can stay on the GPU when the element buffer has no
+// CPU mirror: keep the index offset and let fpe_glDrawElements bind the real VBO.
+static const void* ngg_elements_direct_ptr(const void* indices) {
+    glbuffer_t* eb = glstate->vao->elements;
+    if (eb && eb->no_mirror && eb->real_buffer && hardext.esversion > 1) return indices;
+    return ngg_elements_ptr(indices);
+}
+
 static GLboolean is_cache_compatible(GLsizei count) {
 #define T2(AA, A, B)                                                                                                   \
     if (glstate->vao->AA != glstate->vao->B.enabled) return GL_FALSE;                                                  \
@@ -533,10 +541,14 @@ void APIENTRY_GL4ES gl4es_glDrawRangeElements(GLenum mode, GLuint start, GLuint 
             ngg_elements_ptr(indices),
             type, 1, 0, GL_UNSIGNED_SHORT, 1, 0, count, NULL);
     } else {
+        const void* ptr =
+            (!compiling && !intercept && mode != GL_QUADS && glstate->render_mode != GL_SELECT)
+                ? ngg_elements_direct_ptr(indices)
+                : ngg_elements_ptr(indices);
         if (type == GL_UNSIGNED_INT)
-            iindices = ngg_elements_ptr(indices);
+            iindices = ptr;
         else
-            sindices = ngg_elements_ptr(indices);
+            sindices = ptr;
     }
 
     if (compiling) {
@@ -647,10 +659,14 @@ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type
             type, 1, 0, GL_UNSIGNED_SHORT, 1, 0, count, NULL);
         old_index = wantBufferIndex(0);
     } else {
+        const void* ptr =
+            (!compiling && !intercept && mode != GL_QUADS && glstate->render_mode != GL_SELECT)
+                ? ngg_elements_direct_ptr(indices)
+                : ngg_elements_ptr(indices);
         if (type == GL_UNSIGNED_INT)
-            iindices = ngg_elements_ptr(indices);
+            iindices = ptr;
         else
-            sindices = ngg_elements_ptr(indices);
+            sindices = ptr;
     }
 
     if (compiling) {
@@ -1566,10 +1582,14 @@ void APIENTRY_GL4ES gl4es_glDrawElementsInstanced(GLenum mode, GLsizei count, GL
             type, 1, 0, GL_UNSIGNED_SHORT, 1, 0, count, NULL);
         old_index = wantBufferIndex(0);
     } else {
+        const void* ptr =
+            (!compiling && !intercept && mode != GL_QUADS && glstate->render_mode != GL_SELECT)
+                ? ngg_elements_direct_ptr(indices)
+                : ngg_elements_ptr(indices);
         if (type == GL_UNSIGNED_INT)
-            iindices = ngg_elements_ptr(indices);
+            iindices = ptr;
         else
-            sindices = ngg_elements_ptr(indices);
+            sindices = ptr;
     }
 
     if (compiling) {

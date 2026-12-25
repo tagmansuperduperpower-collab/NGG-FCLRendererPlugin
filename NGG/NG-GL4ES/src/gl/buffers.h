@@ -28,6 +28,9 @@ typedef struct {
     int mapping_flags;
     GLvoid* original_data;
     int no_mirror; // NGG: CPU mirror intentionally absent (data is only in the real VBO)
+    int real_mapped; // NGG: buffer is currently mapped through the native GLES driver
+    GLenum map_target;
+    GLvoid* map_ptr;
 } glbuffer_t;
 
 KHASH_MAP_DECLARE_INT(buff, glbuffer_t*);
