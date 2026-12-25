@@ -455,7 +455,7 @@ void initialize_gl4es() {
 
     env(LIBGL_VABGRA, globals4es.vabgra, "Export GL_ARB_vertex_array_bgra extension");
 
-    snprintf(globals4es.version, 64, "lightRenDererv1 3.2");
+    snprintf(globals4es.version, 64, "lightRenDererv1 3.3");
     SHUT_LOGD("Target OpenGL %d.%d (capability ints)", globals4es.gl / 10, globals4es.gl % 10);
     SHUT_LOGD("Target OpenGL Version: %s", globals4es.version)
 

@@ -23,7 +23,8 @@
 // ---------------------------------------------------------------------------
 
 static int cfg_done = 0;
-static int cfg_upscale_scale = 70; // percent of native resolution rendered
+static int cfg_upscale_on = 0;     // native resolution by default
+static int cfg_upscale_scale = 100; // percent of native resolution rendered (only if enabled)
 static float cfg_upscale_sharpness = 0.25f;
 static int cfg_adpf = 1;
 static int cfg_bigcore = 1;
@@ -51,8 +52,13 @@ static void read_config(void) {
     if (cfg_done) return;
     cfg_done = 1;
 
-    int v = config_get_int("upscale_scale");
-    if (v >= 0) cfg_upscale_scale = v;
+    // Native resolution is the default. The upscaler is opt-in via `upscale=1`
+    // so an old `upscale_scale=70` left in config.json cannot silently blur
+    // Minecraft after the update.
+    int v = config_get_int("upscale");
+    if (v >= 0) cfg_upscale_on = v ? 1 : 0;
+    v = config_get_int("upscale_scale");
+    if (v >= 0 && v <= 100) cfg_upscale_scale = v;
     v = config_get_int("upscale_sharpness");
     if (v >= 0) {
         // Allow both percent (0..100) and direct 0..200 values, the config
@@ -66,7 +72,14 @@ static void read_config(void) {
     v = config_get_int("adpf_target_ms");
     if (v > 0) cfg_adpf_target_ms = v;
 
-    cfg_upscale_scale = env_int("NGG_UPSCALE", cfg_upscale_scale);
+    const char* up = getenv("NGG_UPSCALE");
+    if (up && up[0]) {
+        int uv = env_int("NGG_UPSCALE", -1);
+        if (uv >= 0) {
+            cfg_upscale_scale = uv;
+            cfg_upscale_on = (uv > 0 && uv < 100) ? 1 : 0;
+        }
+    }
     const char* sh = getenv("NGG_SHARPNESS");
     if (sh && sh[0]) cfg_upscale_sharpness = env_float("NGG_SHARPNESS", cfg_upscale_sharpness);
     cfg_adpf = env_int("NGG_ADPF", cfg_adpf) ? 1 : 0;
@@ -74,7 +87,8 @@ static void read_config(void) {
     cfg_adpf_target_ms = env_int("NGG_ADPF_TARGET_MS", cfg_adpf_target_ms);
 
     if (cfg_upscale_scale > 100) cfg_upscale_scale = 100;
-    if (cfg_upscale_scale > 0 && cfg_upscale_scale < 30) cfg_upscale_scale = 30;
+    if (cfg_upscale_scale <= 0 || cfg_upscale_scale >= 100) cfg_upscale_on = 0;
+    if (cfg_upscale_on && cfg_upscale_scale < 30) cfg_upscale_scale = 30;
     if (cfg_upscale_sharpness < 0.0f) cfg_upscale_sharpness = 0.0f;
     if (cfg_upscale_sharpness > 2.0f) cfg_upscale_sharpness = 2.0f;
     if (cfg_adpf_target_ms < 4) cfg_adpf_target_ms = 4;
@@ -83,7 +97,7 @@ static void read_config(void) {
 
 int ngg_perf_upscale_scale(void) {
     read_config();
-    if (cfg_upscale_scale <= 0 || cfg_upscale_scale >= 100) return 0;
+    if (!cfg_upscale_on || cfg_upscale_scale <= 0 || cfg_upscale_scale >= 100) return 0;
     return cfg_upscale_scale;
 }
 
@@ -227,8 +241,8 @@ void ngg_perf_init(void) {
     if (inited) return;
     inited = 1;
     read_config();
-    LOGD("perf: config upscale=%d%% sharpness=%.2f adpf=%d bigcore=%d adpf_target=%dms",
-             cfg_upscale_scale, cfg_upscale_sharpness, cfg_adpf, cfg_bigcore, cfg_adpf_target_ms);
+    LOGD("perf: config upscale=%d%% enable=%d sharpness=%.2f adpf=%d bigcore=%d adpf_target=%dms",
+             cfg_upscale_scale, cfg_upscale_on, cfg_upscale_sharpness, cfg_adpf, cfg_bigcore, cfg_adpf_target_ms);
     if (cfg_bigcore) setup_affinity();
     if (cfg_adpf) setup_adpf();
 }

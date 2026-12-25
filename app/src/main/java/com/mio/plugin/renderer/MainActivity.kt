@@ -339,9 +339,17 @@ class MainActivity : Activity() {
             }
         }
 
-        val scaleInput = numberInput(configIntOr("upscale_scale", 70), "Upscale scale percent")
+        val upscaleInitialOn = configIntOr("upscale", 0) != 0
+        val scaleInput = numberInput(
+            if (upscaleInitialOn) configIntOr("upscale_scale", 70) else 100,
+            "Upscale scale percent"
+        )
         val sharpInput = numberInput(configIntOr("upscale_sharpness", 25), "Sharpness percent")
         val targetInput = numberInput(configIntOr("adpf_target_ms", 10), "ADPF target milliseconds")
+        val upscaleSwitch = MaterialSwitch(this).apply {
+            isChecked = upscaleInitialOn
+            contentDescription = "Optional resolution upscaler"
+        }
         val adpfSwitch = MaterialSwitch(this).apply {
             isChecked = configIntOr("adpf", 1) != 0
             contentDescription = "ADPF frame hints"
@@ -357,8 +365,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         val hint = MaterialTextView(this).apply {
-            text = "Spatial FSR-style upscaler + sharpening, ADPF frame hints and big-core affinity. " +
-                "Set scale to 0 to disable the upscaler; 70 keeps a 30% fill-rate saving."
+            text = "Native Minecraft visuals are the default (100% resolution, no blur). " +
+                "The optional spatial upscaler is off; turn it on only if you need more FPS and accept softer text. " +
+                "ADPF frame hints and big-core affinity stay on."
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
             setTextColor(MaterialColors.getColor(this@MainActivity, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
             gravity = Gravity.CENTER
@@ -375,9 +384,16 @@ class MainActivity : Activity() {
                     Toast.makeText(this@MainActivity, "Storage permission is required to save settings", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
-                val scale = (scaleInput.text.toString().toIntOrNull() ?: 70).coerceIn(0, 100)
+                val rawScale = (scaleInput.text.toString().toIntOrNull() ?: 100).coerceIn(0, 100)
+                val upscaleOn = upscaleSwitch.isChecked
+                val scale = if (upscaleOn) {
+                    (if (rawScale in 30..99) rawScale else 70).coerceIn(30, 99)
+                } else {
+                    100
+                }
                 val sharp = (sharpInput.text.toString().toIntOrNull() ?: 25).coerceIn(0, 200)
                 val target = (targetInput.text.toString().toIntOrNull() ?: 10).coerceIn(4, 33)
+                NGGConfigEditor.configSetInt("upscale", if (upscaleOn) 1 else 0)
                 NGGConfigEditor.configSetInt("upscale_scale", scale)
                 NGGConfigEditor.configSetInt("upscale_sharpness", sharp)
                 NGGConfigEditor.configSetInt("adpf_target_ms", target)
@@ -423,8 +439,9 @@ class MainActivity : Activity() {
 
         section.addView(title)
         section.addView(hint)
-        section.addView(perfRow("Upscale scale % (0 off, 30-100)", scaleInput))
-        section.addView(perfRow("Sharpness % (25 = 0.25)", sharpInput))
+        section.addView(perfRow("Optional upscaler (off = native visuals)", upscaleSwitch))
+        section.addView(perfRow("Upscale scale % (30-99 when enabled)", scaleInput))
+        section.addView(perfRow("Sharpness % (only when upscaler on)", sharpInput))
         section.addView(perfRow("ADPF target ms (4-33)", targetInput))
         section.addView(perfRow("ADPF frame hints", adpfSwitch))
         section.addView(perfRow("Big-core render thread", bigcoreSwitch))

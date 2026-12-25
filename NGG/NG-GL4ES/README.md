@@ -12,7 +12,7 @@ Features
 2. Capability to run Minecraft in almost all versions;
 3. More advanced OpenGL features;
 4. Fast-path GLSL conversion, program-binary and shader caches, lazy VBO mirror, uniform location cache and sync fences;
-5. **Spatial FSR-1-style upscaler (EASU + RCAS)** in an EGL swap shim shipped as `libEGL.so` next to `libng_gl4es.so`. It detects Minecraft's main framebuffer, renders the world at a lower scale and upscales before presentation. Default 70%; configurable or disable with `upscale_scale=0`;
+5. **Native visuals by default** (v53): the optional **spatial FSR-1-style upscaler (EASU + RCAS)** is off by default, so full native resolution and GUI text stay untouched. Explicitly enable it with `upscale=1` (or set env `NGG_UPSCALE=70`) if you prefer FPS over sharpness. It runs in an EGL swap shim shipped as `libEGL.so` next to `libng_gl4es.so`;
 6. ADPF frame hints and big-core render-thread affinity for low-end phones;
 7. Rebuilt vertex-attribute tracking on every link (prevents stale attribute state).
 
@@ -23,7 +23,8 @@ Performance settings
 
 Edit in the plugin app's Performance section, or write integers to `/sdcard/NGG/config.json`:
 
-- `upscale_scale`: `70` default; `0` or `100` turns the upscaler off; `30`-`99` sets render scale.
+- `upscale`: `0` default; `1` opts into the resolution upscaler. `0` keeps native 100% visuals.
+- `upscale_scale`: `100` default; only used when `upscale=1`; `30`-`99` sets render scale.
 - `upscale_sharpness`: `25` default (percent, `25` = 0.25; 0-200 = 0.0-2.0).
 - `adpf`: `1` default; `0` disables ADPF frame hints (Android 13+).
 - `adpf_target_ms`: `10` default (4-33 ms).
@@ -33,9 +34,9 @@ Restart Minecraft after changing these. Environment overrides are also
 available: `NGG_UPSCALE`, `NGG_SHARPNESS`, `NGG_ADPF`, `NGG_BIGCORE`,
 `NGG_ADPF_TARGET_MS`.
 
-At lower scales the GUI (drawn into the same main framebuffer in 1.20.1) is
-upscaled too, so text looks softer. Raise the scale or set it to `0` for native
-resolution.
+An old v52 `upscale_scale=70` is ignored in v53 unless `upscale=1` is also set.
+When enabled, the GUI (drawn into the same main framebuffer in 1.20.1) is
+upscaled too, so text looks softer; that is why it is opt-in only.
 
 Recommended JVM arguments (copy from the app button):
 
