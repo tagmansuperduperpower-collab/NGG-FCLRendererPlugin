@@ -137,13 +137,41 @@ static void ngg_fallback_convert(struct shader_s* glshader, int glsl_version);
 static char* replace_version_to_es(const char* source, int esversion);
 static void ngg_reset_uniform_decls(struct shader_s* glshader);
 
+// NGG: only ESSL 3.x+ sources should be normalized to the backend ES version.
+// Legacy ES2-style shaders (#version 100, e.g. FPE/gl4es-generated ones) use
+// attribute/varying and must keep #version 100 or the driver rejects them.
+static int ngg_source_needs_es_version(const char* text) {
+    if (!text) return 0;
+    size_t len = strlen(text);
+    const char* p = text;
+    while (p < text + len) {
+        const char* line_end = strchr(p, '\n');
+        const char* next = line_end ? line_end + 1 : text + len;
+        if (!line_end) line_end = text + len;
+        const char* cur = p;
+        while (cur < line_end && isspace((unsigned char)*cur)) cur++;
+        if (cur + 8 <= line_end && strncmp(cur, "#version", 8) == 0) {
+            const char* q = cur + 8;
+            while (q < line_end && isspace((unsigned char)*q)) q++;
+            int ver = 0;
+            while (q < line_end && isdigit((unsigned char)*q)) {
+                ver = ver * 10 + (*q - '0');
+                q++;
+            }
+            return ver >= 300;
+        }
+        p = next;
+    }
+    return 0;
+}
+
 void ngg_upload_shader_source(GLuint shader, const char* source) {
     if (!source) return;
     LOAD_GLES2(glShaderSource);
     if (!gles_glShaderSource) return;
     const char* finalSource = source;
     char* tempSource = NULL;
-    if (globals4es.es >= 3 && globals4es.esversion >= 300) {
+    if (globals4es.es >= 3 && globals4es.esversion >= 300 && ngg_source_needs_es_version(source)) {
         char* esSource = replace_version_to_es(source, globals4es.esversion);
         if (esSource) {
             tempSource = esSource;
@@ -996,7 +1024,7 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
             dbg_src_logged++;
             char* logSource = NULL;
             const char* shown = finalSource;
-            if (globals4es.es >= 3 && globals4es.esversion >= 300) {
+            if (globals4es.es >= 3 && globals4es.esversion >= 300 && ngg_source_needs_es_version(finalSource)) {
                 logSource = replace_version_to_es(finalSource, globals4es.esversion);
                 if (logSource) shown = logSource;
             }

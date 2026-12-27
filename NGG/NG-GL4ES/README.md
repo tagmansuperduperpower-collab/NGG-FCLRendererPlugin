@@ -15,7 +15,7 @@ Features
 5. **Native visuals by default** (v53): the optional **spatial FSR-1-style upscaler (EASU + RCAS)** is off by default, so full native resolution and GUI text stay untouched. Explicitly enable it with `upscale=1` (or set env `NGG_UPSCALE=70`) if you prefer FPS over sharpness. It runs in an EGL swap shim shipped as `libEGL.so` next to `libng_gl4es.so`;
 6. ADPF frame hints and big-core render-thread affinity for low-end phones;
 7. Rebuilt vertex-attribute tracking on every link (prevents stale attribute state);
-8. **Zero-copy buffer hot paths (v55)**: direct and instanced element draws stay on the real element VBO without a CPU index readback, and GPU-only array/element buffers use native GLES 3 `glMapBufferRange` / `glUnmapBuffer` instead of building a CPU mirror.
+8. **Zero-copy buffer hot paths (v55, fixed v56)**: direct and instanced element draws stay on the real element VBO without a CPU index readback, and GPU-only array/element buffers use native GLES 3 `glMapBufferRange` / `glUnmapBuffer` instead of building a CPU mirror. v56 keeps legacy `#version 100` FPE shaders unchanged and keeps zero-offset element draws indexed.
 
 **Note:** the upscaler is spatial (FSR 1 style). Minecraft 1.20.1 has no motion vectors or TAA history, so temporal FSR 3.1 is not possible.
 

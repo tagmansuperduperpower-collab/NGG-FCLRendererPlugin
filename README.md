@@ -5,10 +5,10 @@ This is the **plugin application** for *Fold Craft Launcher*, *Zalith Launcher* 
 
 **lightRenDererv1** is a fork of **Krypton Wrapper / NG-GL4ES** by **BZLZHH** ([upstream](https://github.com/BZLZHH/NG-GL4ES)). Fork made by **sham**.
 
-Performance features (v55)
+Performance features (v56)
 ====
 
-- **Native Minecraft visuals by default.** v55 keeps the full native render
+- **Native Minecraft visuals by default.** v56 keeps the full native render
   resolution: the resolution upscaler is **off** and does not touch textures,
   viewports or text. The optional spatial FSR-1-style upscaler (EASU + RCAS) is
   opt-in only, because lowering Minecraft's single world+GUI framebuffer makes
@@ -34,11 +34,14 @@ Performance features (v55)
   fixed-pipeline customization resolution per program, unused vertex-attribute
   cleanup is skipped when the tracked enabled mask has no stale bits, and the
   per-draw texture-unit uniform scan only runs for the FBO-unbind workaround.
-- **Zero-copy buffer hot paths (v55).** Direct element draws (including
-  instanced draws) use the real element VBO without a CPU index readback, and
-  GPU-only array/element buffers map through native GLES 3
+- **Zero-copy buffer hot paths (v55, fixed in v56).** Direct element draws
+  (including instanced draws) use the real element VBO without a CPU index
+  readback, and GPU-only array/element buffers map through native GLES 3
   `glMapBufferRange`/`glUnmapBuffer` instead of rebuilding and uploading a CPU
   mirror.
+- **Fixes (v56).** Restored legacy `#version 100` shaders (fixed-pipeline
+  Minecraft 1.12 and older) and fixed zero-offset direct element draws that
+  fell back to non-indexed draws and garbled Minecraft 1.20.1 geometry/textures.
 
 Tuning
 ====

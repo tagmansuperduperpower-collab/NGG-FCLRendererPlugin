@@ -332,7 +332,7 @@ GLuint len_indices(const GLushort* sindices, const GLuint* iindices, GLsizei cou
 }
 
 static void glDrawElementsCommon(GLenum mode, GLint first, GLsizei count, GLuint len, const GLushort* sindices,
-                                 const GLuint* iindices, int instancecount) {
+                                 const GLuint* iindices, int instancecount, GLenum itype) {
     if (glstate->raster.bm_drawing) bitmap_flush();
     DBG(SHUT_LOGD("glDrawElementsCommon(%s, %d, %d, %d, %p, %p, %d)\n", PrintEnum(mode), first, count, len, sindices,
                   iindices, instancecount);)
@@ -365,7 +365,7 @@ if(count>500000) return;
     if (mode == GL_QUADS) {
         mode = GL_TRIANGLES;
         int ilen = (count * 3) / 2;
-        if (iindices) {
+        if (itype == GL_UNSIGNED_INT) {
             gl4es_scratch(ilen * sizeof(GLuint));
             GLuint* tmp = (GLuint*)glstate->scratch;
             for (int i = 0, j = 0; i + 3 < count; i += 4, j += 6) {
@@ -398,12 +398,11 @@ if(count>500000) return;
     // is ignored also
     if (glstate->render_mode == GL_SELECT) {
         // TODO handling uint indices
-        if (!sindices && !iindices)
+        if (!itype)
             select_glDrawArrays(&glstate->vao->vertexattrib[ATT_VERTEX], mode, first, count);
         else
-            select_glDrawElements(&glstate->vao->vertexattrib[ATT_VERTEX], mode, count,
-                                  sindices ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT,
-                                  sindices ? ((void*)sindices) : ((void*)iindices));
+            select_glDrawElements(&glstate->vao->vertexattrib[ATT_VERTEX], mode, count, itype,
+                                  (itype == GL_UNSIGNED_INT) ? ((void*)iindices) : ((void*)sindices));
     } else {
         GLuint old_tex = glstate->texture.client;
 
@@ -471,18 +470,17 @@ if(count>500000) return;
 
         // POLYGON mode as LINE is "intercepted" and drawn using list
         if (instancecount == 1 || hardext.esversion == 1) {
-            if (!iindices && !sindices)
+            if (!itype)
                 gles_glDrawArrays(mode, first, count);
             else
-                gles_glDrawElements(mode, count, (sindices) ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT,
-                                    (sindices ? ((void*)sindices) : ((void*)iindices)));
+                gles_glDrawElements(mode, count, itype,
+                                    (itype == GL_UNSIGNED_INT) ? ((void*)iindices) : ((void*)sindices));
         } else {
-            if (!iindices && !sindices)
+            if (!itype)
                 fpe_glDrawArraysInstanced(mode, first, count, instancecount);
             else {
-                void* tmp = (sindices ? ((void*)sindices) : ((void*)iindices));
-                GLenum t = (sindices) ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
-                fpe_glDrawElementsInstanced(mode, count, t, tmp, instancecount);
+                void* tmp = (itype == GL_UNSIGNED_INT) ? ((void*)iindices) : ((void*)sindices);
+                fpe_glDrawElementsInstanced(mode, count, itype, tmp, instancecount);
             }
         }
 
@@ -606,7 +604,7 @@ void APIENTRY_GL4ES gl4es_glDrawRangeElements(GLenum mode, GLuint start, GLuint 
 
         return;
     } else {
-        glDrawElementsCommon(mode, 0, count, end + 1, sindices, iindices, 1);
+        glDrawElementsCommon(mode, 0, count, end + 1, sindices, iindices, 1, need_free ? GL_UNSIGNED_SHORT : ((type == GL_UNSIGNED_INT) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT));
         if (need_free) free(sindices);
     }
 }
@@ -722,7 +720,7 @@ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type
         free_renderlist(list);
         return;
     } else {
-        glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, 1);
+        glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, 1, need_free ? GL_UNSIGNED_SHORT : ((type == GL_UNSIGNED_INT) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT));
         if (need_free) {
             free(sindices);
             wantBufferIndex(old_index);
@@ -825,12 +823,12 @@ void APIENTRY_GL4ES gl4es_glDrawArrays(GLenum mode, GLint first, GLsizei count) 
                 }
             }
             GLuint old_buffer = wantBufferIndex(0);
-            glDrawElementsCommon(GL_TRIANGLES, 0, count * 3 / 2, count, indices + (first - indfirst) * 3 / 2, NULL, 1);
+            glDrawElementsCommon(GL_TRIANGLES, 0, count * 3 / 2, count, indices + (first - indfirst) * 3 / 2, NULL, 1, GL_UNSIGNED_SHORT);
             wantBufferIndex(old_buffer);
             return;
         }
 
-        glDrawElementsCommon(mode, first, count, count, NULL, NULL, 1);
+        glDrawElementsCommon(mode, first, count, count, NULL, NULL, 1, 0);
     }
 }
 AliasExport(void, glDrawArrays, , (GLenum mode, GLint first, GLsizei count));
@@ -938,12 +936,12 @@ void APIENTRY_GL4ES gl4es_glMultiDrawArrays(GLenum mode, const GLint* firsts, co
                 }
                 GLuint old_index = wantBufferIndex(0);
                 glDrawElementsCommon(GL_TRIANGLES, 0, count * 3 / 2, count, indices + (first - indfirst) * 3 / 2, NULL,
-                                     1);
+                                     1, GL_UNSIGNED_SHORT);
                 wantBufferIndex(old_index);
                 continue;
             }
 
-            glDrawElementsCommon(mode, first, count, count, NULL, NULL, 1);
+            glDrawElementsCommon(mode, first, count, count, NULL, NULL, 1, 0);
         }
     }
     if (list) {
@@ -1074,7 +1072,7 @@ void internal_glDrawElementsBaseVertex_gles30(GLenum mode, GLsizei count, GLenum
             }
         }
         GLuint old_index = wantBufferIndex(0);
-        glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, 1);
+        glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, 1, iindices ? GL_UNSIGNED_INT : (sindices ? GL_UNSIGNED_SHORT : 0));
         if (iindices) {
             free(iindices);
         } else {
@@ -1264,7 +1262,7 @@ void internal_glMultiDrawElementsBaseVertex_gles30(GLenum mode, const GLsizei* c
                 }
             }
             GLuint old_index = wantBufferIndex(0);
-            glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, 1);
+            glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, 1, iindices ? GL_UNSIGNED_INT : (sindices ? GL_UNSIGNED_SHORT : 0));
 
             if (iindices) {
                 free(iindices);
@@ -1426,7 +1424,7 @@ void APIENTRY_GL4ES gl4es_glDrawRangeElementsBaseVertex(GLenum mode, GLuint star
                 for (int i = 0; i < count; i++)
                     sindices[i] += basevertex;
             GLuint old_index = wantBufferIndex(0);
-            glDrawElementsCommon(mode, 0, count, end + basevertex + 1, sindices, iindices, 1);
+            glDrawElementsCommon(mode, 0, count, end + basevertex + 1, sindices, iindices, 1, iindices ? GL_UNSIGNED_INT : (sindices ? GL_UNSIGNED_SHORT : 0));
             if (iindices)
                 free(iindices);
             else
@@ -1529,12 +1527,12 @@ void APIENTRY_GL4ES gl4es_glDrawArraysInstanced(GLenum mode, GLint first, GLsize
             }
             GLuint old_buffer = wantBufferIndex(0);
             glDrawElementsCommon(GL_TRIANGLES, 0, count * 3 / 2, count, indices + (first - indfirst) * 3 / 2, NULL,
-                                 primcount);
+                                 primcount, GL_UNSIGNED_SHORT);
             wantBufferIndex(old_buffer);
             return;
         }
 
-        glDrawElementsCommon(mode, first, count, count, NULL, NULL, primcount);
+        glDrawElementsCommon(mode, first, count, count, NULL, NULL, primcount, 0);
     }
 }
 AliasExport(void, glDrawArraysInstanced, , (GLenum mode, GLint first, GLsizei count, GLsizei primcount));
@@ -1642,7 +1640,9 @@ void APIENTRY_GL4ES gl4es_glDrawElementsInstanced(GLenum mode, GLsizei count, GL
         free_renderlist(list);
         return;
     } else {
-        glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, primcount);
+        glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, primcount,
+                             need_free ? GL_UNSIGNED_SHORT
+                                       : ((type == GL_UNSIGNED_INT) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT));
         if (need_free) {
             free(sindices);
             wantBufferIndex(old_index);
@@ -1752,7 +1752,7 @@ void APIENTRY_GL4ES gl4es_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei
                 for (int i = 0; i < count; i++)
                     sindices[i] += basevertex;
             GLuint old_index = wantBufferIndex(0);
-            glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, primcount);
+            glDrawElementsCommon(mode, 0, count, 0, sindices, iindices, primcount, iindices ? GL_UNSIGNED_INT : (sindices ? GL_UNSIGNED_SHORT : 0));
             if (iindices)
                 free(iindices);
             else
