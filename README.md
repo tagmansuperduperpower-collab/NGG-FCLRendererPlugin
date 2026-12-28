@@ -5,8 +5,24 @@ This is the **plugin application** for *Fold Craft Launcher*, *Zalith Launcher* 
 
 **lightRenDererv1** is a fork of **Krypton Wrapper / NG-GL4ES** by **BZLZHH** ([upstream](https://github.com/BZLZHH/NG-GL4ES)). Fork made by **sham**.
 
-Performance features (v56)
+Performance features (v57)
 ====
+
+- **F3 brand in bright white.** Minecraft's F3 overlay now shows
+  `lightRenDererv1 plugin by sham/Shampoo` in bright white (GL_VENDOR still
+  reports `sham`, GL_VERSION reports `3.3`).
+- **Hardware auto-detect (v57).** Native core reads the real GLES driver
+  strings, SoC/board properties, RAM (`/proc/meminfo`), CPU cores, OpenGL ES
+  version and Vulkan loader version, then classifies the device as **low**
+  (Snapdragon 6/6s/4xx and below, Adreno 610 and below, or 4 GB RAM), **mid**
+  (6-8 GB / Snapdragon 7 class) or **high** (Adreno 7xx+, flagship, 12 GB+).
+  The app shows the detected profile and suggests Minecraft settings; it never
+  edits your Minecraft options or instance config.
+- **Tier-aware tuning (v57).** Low-tier devices get a 14 ms ADPF target (mid
+  12 ms, high 10 ms) when `adpf_target_ms` is unset/0, keep the render thread
+  on the top CPU cluster, and use half-sized in-memory shader/program-binary
+  caches (16 MB/12 MB instead of 32 MB/24 MB) to save RAM on 4 GB phones.
+  `adpf_target_ms` can still be set explicitly (4-33) to override.
 
 - **Native Minecraft visuals by default.** v56 keeps the full native render
   resolution: the resolution upscaler is **off** and does not touch textures,
@@ -55,7 +71,7 @@ apply). They are stored as integers in `/sdcard/NGG/config.json`:
 | `upscale_scale` | `100` | Render scale percent, only used when `upscale=1` (`30`-`99`). |
 | `upscale_sharpness` | `25` | RCAS sharpness percent (`25` = 0.25, range 0-200 = 0.0-2.0). |
 | `adpf` | `1` | `1` enables ADPF frame hints, `0` disables. |
-| `adpf_target_ms` | `10` | Target frame work duration in ms (4-33). |
+| `adpf_target_ms` | `0` (auto) | Target frame work duration in ms (4-33); `0` picks 14/12/10 ms by hardware tier. |
 | `bigcore` | `1` | `1` pins the render thread to the fastest CPU cluster, `0` disables. |
 
 Environment overrides: `NGG_UPSCALE` (set 30-99 to force-enable at that scale),
@@ -88,6 +104,26 @@ instance's `jvmArgs`. The launcher sets `-Xms`/`-Xmx` itself and removes
 `-XX:ActiveProcessorCount` from user arguments, so do not add those.
 Zalith Launcher's per-instance `version.config` `jvmArgs` overrides the global
 Java arguments; otherwise the global setting is used.
+
+Minecraft / mod guidance (Fabric, Forge, PvP)
+====
+
+The renderer keeps Java mods compatible and does not patch mods. For low-end
+Adreno 610 phones:
+
+- **1.20.1+ Fabric/NeoForge:** Sodium (or Embeddium on Forge) + Lithium +
+  FerriteCore + ImmediatelyFast + EntityCulling. Keep render distance 4-6
+  (low tier) or 8-10 (6-8 GB), simulation distance one step lower, particles
+  Minimal/Decreased, smooth lighting off or Fast, clouds off/Fast, entity
+  shadows off, mipmap 0-2, and avoid heavy shader packs.
+- **1.8.9 PvP:** OptiFine + Patcher (or vanilla with the plugin's fast paths),
+  particles Minimal, render distance 4-6, clouds off, smooth lighting off,
+  GUI scale small/auto. The plugin's legacy `#version 100` shader path keeps
+  1.8.9/1.12 working.
+- **Texture packs:** prefer 16x or 32x on 4 GB phones; 64x only with mipmap
+  level 0-1. Large packs increase texture upload time and RAM more than FPS.
+- **Memory:** close background apps, keep the launcher's RAM allocation at its
+  automatic value, and use the 4 GB JVM preset from the app on 4 GB phones.
 
 License
 ====

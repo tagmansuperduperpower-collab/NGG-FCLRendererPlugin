@@ -17,7 +17,7 @@ android {
         applicationId = "com.bzlzhh.plugin.ngg"
         minSdk = 26
         targetSdk = 34
-        versionCode = 56
+        versionCode = 57
         versionName = "lightRenDererv1"
 
         manifestPlaceholders["des"] = "lightRenDererv1"

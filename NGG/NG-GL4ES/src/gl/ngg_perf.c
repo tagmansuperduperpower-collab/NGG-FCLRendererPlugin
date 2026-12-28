@@ -17,6 +17,7 @@
 
 #include "config.h"
 #include "logs.h"
+#include "ngg_rust.h"
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -28,7 +29,7 @@ static int cfg_upscale_scale = 100; // percent of native resolution rendered (on
 static float cfg_upscale_sharpness = 0.25f;
 static int cfg_adpf = 1;
 static int cfg_bigcore = 1;
-static int cfg_adpf_target_ms = 10;
+static int cfg_adpf_target_ms = 0; // 0 = auto by hardware tier
 
 static int env_int(const char* name, int def) {
     const char* v = getenv(name);
@@ -70,7 +71,7 @@ static void read_config(void) {
     v = config_get_int("bigcore");
     if (v >= 0) cfg_bigcore = v ? 1 : 0;
     v = config_get_int("adpf_target_ms");
-    if (v > 0) cfg_adpf_target_ms = v;
+    if (v >= 0 && v <= 33) cfg_adpf_target_ms = v;
 
     const char* up = getenv("NGG_UPSCALE");
     if (up && up[0]) {
@@ -84,14 +85,17 @@ static void read_config(void) {
     if (sh && sh[0]) cfg_upscale_sharpness = env_float("NGG_SHARPNESS", cfg_upscale_sharpness);
     cfg_adpf = env_int("NGG_ADPF", cfg_adpf) ? 1 : 0;
     cfg_bigcore = env_int("NGG_BIGCORE", cfg_bigcore) ? 1 : 0;
-    cfg_adpf_target_ms = env_int("NGG_ADPF_TARGET_MS", cfg_adpf_target_ms);
+    {
+        int tv = env_int("NGG_ADPF_TARGET_MS", -1);
+        if (tv >= 0 && tv <= 33) cfg_adpf_target_ms = tv;
+    }
 
     if (cfg_upscale_scale > 100) cfg_upscale_scale = 100;
     if (cfg_upscale_scale <= 0 || cfg_upscale_scale >= 100) cfg_upscale_on = 0;
     if (cfg_upscale_on && cfg_upscale_scale < 30) cfg_upscale_scale = 30;
     if (cfg_upscale_sharpness < 0.0f) cfg_upscale_sharpness = 0.0f;
     if (cfg_upscale_sharpness > 2.0f) cfg_upscale_sharpness = 2.0f;
-    if (cfg_adpf_target_ms < 4) cfg_adpf_target_ms = 4;
+    if (cfg_adpf_target_ms > 0 && cfg_adpf_target_ms < 4) cfg_adpf_target_ms = 4;
     if (cfg_adpf_target_ms > 33) cfg_adpf_target_ms = 33;
 }
 
@@ -160,7 +164,11 @@ static void setup_affinity(void) {
     cpu_set_t set;
     CPU_ZERO(&set);
     int count = 0;
-    int threshold = (int)((long long)maxcap * 70 / 100);
+    // Low tier (Snapdragon 6/6s and below) stays on the top cluster only;
+    // mid/high tiers can include more cores without hurting scheduling.
+    int tier = ngg_device_tier();
+    int pct = (tier == 0) ? 75 : (tier == 2 ? 60 : 70);
+    int threshold = (int)((long long)maxcap * pct / 100);
     for (int i = 0; i < ncpu; ++i) {
         if (cap[i] >= threshold && cap[i] > 0) {
             CPU_SET(i, &set);
@@ -236,13 +244,27 @@ static void setup_adpf(void) {
     }
 }
 
+static int resolve_target_ms(void) {
+    if (cfg_adpf_target_ms >= 4) return cfg_adpf_target_ms;
+    // Auto: low-end phones get a 14 ms budget (sustained 60 fps, less thermal
+    // throttling), 6-8 GB phones 12 ms, flagship 10 ms. Users can still set
+    // adpf_target_ms in config.json or the app to override.
+    int tier = ngg_device_tier();
+    return (tier == 0) ? 14 : (tier == 2 ? 10 : 12);
+}
+
 void ngg_perf_init(void) {
     static int inited = 0;
     if (inited) return;
     inited = 1;
     read_config();
-    LOGD("perf: config upscale=%d%% enable=%d sharpness=%.2f adpf=%d bigcore=%d adpf_target=%dms",
-             cfg_upscale_scale, cfg_upscale_on, cfg_upscale_sharpness, cfg_adpf, cfg_bigcore, cfg_adpf_target_ms);
+    int target = resolve_target_ms();
+    int target_auto = (cfg_adpf_target_ms <= 0);
+    cfg_adpf_target_ms = target;
+    LOGD("perf: tier=%d hw=%s", ngg_device_tier(), ngg_device_desc());
+    LOGD("perf: config upscale=%d%% enable=%d sharpness=%.2f adpf=%d bigcore=%d adpf_target=%dms%s",
+             cfg_upscale_scale, cfg_upscale_on, cfg_upscale_sharpness, cfg_adpf, cfg_bigcore, cfg_adpf_target_ms,
+             target_auto ? " (auto)" : "");
     if (cfg_bigcore) setup_affinity();
     if (cfg_adpf) setup_adpf();
 }

@@ -54,6 +54,21 @@ class MainActivity : Activity() {
         "-XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 " +
         "-XX:ParallelGCThreads=4 -XX:ConcGCThreads=1"
 
+    // 4 GB phones: fewer GC threads and smaller regions so the GC does not
+    // steal CPU from the render thread or fragment the small heap.
+    private val recommendedLowRamJvmArgs =
+        "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=100 " +
+        "-XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch " +
+        "-XX:G1NewSizePercent=20 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=4M " +
+        "-XX:G1ReservePercent=15 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 " +
+        "-XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 " +
+        "-XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 " +
+        "-XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 " +
+        "-XX:ParallelGCThreads=2 -XX:ConcGCThreads=1"
+
+    private var deviceInfoText: TextView? = null
+    private var deviceTipText: TextView? = null
+
     private var ANGLESwitcher: MaterialSwitch? = null
     
     private val client = OkHttpClient()
@@ -272,6 +287,7 @@ class MainActivity : Activity() {
             addView(divider)
             addView(horizontalInnerLayout)
             addView(angleDisabledHint)
+            addView(buildDeviceSection())
             addView(buildPerformanceSection())
             addView(divider2)
             addView(goToWebsiteButton.apply {
@@ -293,6 +309,7 @@ class MainActivity : Activity() {
         setContentView(scrollView)
 
         refreshConfig()
+        refreshDeviceInfo()
     }
 
     private fun configIntOr(name: String, def: Int): Int {
@@ -327,6 +344,130 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun buildDeviceSection(): LinearLayout {
+        val section = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 40.dpToPx() }
+        }
+        val title = MaterialTextView(this).apply {
+            text = "Device (auto-detected)"
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
+            gravity = Gravity.CENTER
+        }
+        deviceInfoText = MaterialTextView(this).apply {
+            text = "Detecting GPU, RAM and Vulkan..."
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 8.dpToPx() }
+        }
+        deviceTipText = MaterialTextView(this).apply {
+            text = "The plugin picks a low/mid/high profile automatically. " +
+                "It never edits your Minecraft options or instance config."
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+            setTextColor(MaterialColors.getColor(this@MainActivity, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 8.dpToPx() }
+        }
+        section.addView(title)
+        section.addView(deviceInfoText)
+        section.addView(deviceTipText)
+        return section
+    }
+
+    private data class DeviceProfile(
+        val gpu: String,
+        val gles: String,
+        val ramMb: Int,
+        val cores: Int,
+        val vulkan: String,
+        val soc: String,
+        val tier: String
+    )
+
+    private fun classifyDevice(gpu: String, ramMb: Int, soc: String): String {
+        val low = gpu.lowercase()
+        val adreno = Regex("adreno[^0-9]*([0-9]{3,4})").find(low)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val lowSoc = listOf("sm6115", "sm6125", "sm6225", "sdm660", "sdm636", "sdm632", "msm8953", "trinket", "bengal", "khaje")
+        val highSoc = listOf("sm8450", "sm8475", "sm8550", "sm8650", "sm8750", "sm7475", "sm7550")
+        val socLow = soc.lowercase()
+        if (ramMb in 1..4200 || (adreno in 1..610) || lowSoc.any { socLow.contains(it) }) return "low"
+        if (adreno >= 700 || ramMb > 8600 || highSoc.any { socLow.contains(it) }) return "high"
+        return "mid"
+    }
+
+    private fun probeDeviceProfile(): DeviceProfile {
+        val (gpu, gles) = getGLInfo()
+        val act = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        act.getMemoryInfo(mi)
+        val ramMb = (mi.totalMem / (1024L * 1024L)).toInt()
+        val cores = Runtime.getRuntime().availableProcessors()
+        val pm = packageManager
+        val vulkan = when {
+            pm.hasSystemFeature("android.hardware.vulkan.version") -> "supported"
+            isVulkanSupported(this) -> "supported"
+            else -> "not reported"
+        }
+        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (Build.SOC_MODEL ?: Build.HARDWARE ?: "unknown")
+        } else {
+            Build.HARDWARE ?: "unknown"
+        }
+        val gpuName = gpu ?: "unknown"
+        val tier = classifyDevice(gpuName, ramMb, soc)
+        return DeviceProfile(gpuName, gles ?: "unknown", ramMb, cores, vulkan, soc, tier)
+    }
+
+    private fun recommendationsForTier(tier: String): String {
+        return when (tier) {
+            "low" -> "Low-end profile: Minecraft render distance 4-6, simulation distance 4-5, " +
+                "particles Minimal, graphics Fast, smooth lighting off, clouds off, entity shadows off, " +
+                "mipmap 0-1, GUI scale 1-2. Close background apps while playing.\n" +
+                "Mods (Fabric/NeoForge): Sodium or Embeddium + Lithium + FerriteCore + ImmediatelyFast. " +
+                "1.8.9 PvP: OptiFine + Patcher, particles Minimal, render distance 4-6."
+            "mid" -> "Mid profile (6-8 GB): Minecraft render distance 8-10, simulation distance 6-8, " +
+                "particles Decreased, graphics Fast/Fancy, smooth lighting Fast or off, clouds Fast, " +
+                "mipmap 1-2, entity distance 75-100%.\n" +
+                "Mods (Fabric/NeoForge): Sodium or Embeddium + Lithium + FerriteCore + ImmediatelyFast " +
+                "+ EntityCulling. 1.8.9 PvP: OptiFine + Patcher."
+            else -> "High profile: Minecraft render distance 12-16, simulation distance 8-12, " +
+                "particles Decreased or All, graphics Fancy, smooth lighting on, mipmap 2-4, " +
+                "entity distance 100-125%. Shaders only if you accept the FPS cost.\n" +
+                "Mods (Fabric/NeoForge): Sodium or Embeddium + Lithium + FerriteCore + ImmediatelyFast " +
+                "+ EntityCulling. 1.8.9 PvP: OptiFine + Patcher."
+        }
+    }
+
+    private fun refreshDeviceInfo() {
+        val infoView = deviceInfoText ?: return
+        val tipView = deviceTipText ?: return
+        GlobalScope.launch {
+            val profile = withContext(Dispatchers.IO) {
+                try { probeDeviceProfile() } catch (e: Exception) {
+                    DeviceProfile("unknown", "unknown", 0, 1, "unknown", "unknown", "mid")
+                }
+            }
+            withContext(Dispatchers.Main) {
+                infoView.text = "GPU: ${profile.gpu}\n" +
+                    "RAM: ${"%.1f".format(profile.ramMb / 1024.0)} GB | CPU: ${profile.cores} cores | " +
+                    "GLES: ${profile.gles} | Vulkan: ${profile.vulkan}\n" +
+                    "SoC: ${profile.soc} | Tier: ${profile.tier.uppercase()}\n" +
+                    "ADPF target is auto (low 14 / mid 12 / high 10 ms) unless you set it below."
+                tipView.text = recommendationsForTier(profile.tier) +
+                    "\nThis app never edits Minecraft options or instance config."
+            }
+        }
+    }
+
     private fun buildPerformanceSection(): LinearLayout {
         val section = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -345,7 +486,7 @@ class MainActivity : Activity() {
             "Upscale scale percent"
         )
         val sharpInput = numberInput(configIntOr("upscale_sharpness", 25), "Sharpness percent")
-        val targetInput = numberInput(configIntOr("adpf_target_ms", 10), "ADPF target milliseconds")
+        val targetInput = numberInput(configIntOr("adpf_target_ms", 0), "ADPF target milliseconds (0 = auto)")
         val upscaleSwitch = MaterialSwitch(this).apply {
             isChecked = upscaleInitialOn
             contentDescription = "Optional resolution upscaler"
@@ -367,6 +508,7 @@ class MainActivity : Activity() {
         val hint = MaterialTextView(this).apply {
             text = "Native Minecraft visuals are the default (100% resolution, no blur). " +
                 "The optional spatial upscaler is off; turn it on only if you need more FPS and accept softer text. " +
+                "Hardware auto-detect tunes shader/program cache budgets and ADPF target per device tier; " +
                 "ADPF frame hints and big-core affinity stay on."
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
             setTextColor(MaterialColors.getColor(this@MainActivity, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
@@ -392,11 +534,11 @@ class MainActivity : Activity() {
                     100
                 }
                 val sharp = (sharpInput.text.toString().toIntOrNull() ?: 25).coerceIn(0, 200)
-                val target = (targetInput.text.toString().toIntOrNull() ?: 10).coerceIn(4, 33)
+                val target = (targetInput.text.toString().toIntOrNull() ?: 0).coerceIn(0, 33)
                 NGGConfigEditor.configSetInt("upscale", if (upscaleOn) 1 else 0)
                 NGGConfigEditor.configSetInt("upscale_scale", scale)
                 NGGConfigEditor.configSetInt("upscale_sharpness", sharp)
-                NGGConfigEditor.configSetInt("adpf_target_ms", target)
+                NGGConfigEditor.configSetInt("adpf_target_ms", if (target == 0 || target >= 4) target else 4)
                 NGGConfigEditor.configSetInt("adpf", if (adpfSwitch.isChecked) 1 else 0)
                 NGGConfigEditor.configSetInt("bigcore", if (bigcoreSwitch.isChecked) 1 else 0)
                 NGGConfigEditor.configSaveToFile()
@@ -409,7 +551,7 @@ class MainActivity : Activity() {
         }
 
         val jvmButton = MaterialButton(this).apply {
-            text = "Copy Recommended JVM Args"
+            text = "Copy Recommended JVM Args (6-8 GB)"
             setOnClickListener {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("lightRenDererv1 JVM args", recommendedJvmArgs))
@@ -425,10 +567,27 @@ class MainActivity : Activity() {
             ).apply { topMargin = 16.dpToPx() }
         }
 
+        val lowRamJvmButton = MaterialButton(this).apply {
+            text = "Copy Low-RAM JVM Args (4 GB)"
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("lightRenDererv1 low-RAM JVM args", recommendedLowRamJvmArgs))
+                Toast.makeText(
+                    this@MainActivity,
+                    "Copied low-RAM G1GC args. Leave the launcher RAM setting alone.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 12.dpToPx() }
+        }
+
         val jvmHint = MaterialTextView(this).apply {
-            text = "JVM tips: G1GC low-pause flags tuned for low-end phones. The launcher sets " +
+            text = "JVM tips: G1GC low-pause flags tuned for phones. The launcher sets " +
                 "-Xms/-Xmx and -XX:ActiveProcessorCount itself; paste these in the launcher's Java arguments " +
-                "or the instance's jvmArgs."
+                "or the instance's jvmArgs. Use the 4 GB set with ParallelGCThreads=2 and 4M regions on 4 GB phones."
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
             setTextColor(MaterialColors.getColor(this@MainActivity, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
             layoutParams = LinearLayout.LayoutParams(
@@ -442,11 +601,12 @@ class MainActivity : Activity() {
         section.addView(perfRow("Optional upscaler (off = native visuals)", upscaleSwitch))
         section.addView(perfRow("Upscale scale % (30-99 when enabled)", scaleInput))
         section.addView(perfRow("Sharpness % (only when upscaler on)", sharpInput))
-        section.addView(perfRow("ADPF target ms (4-33)", targetInput))
+        section.addView(perfRow("ADPF target ms (0=auto, 4-33)", targetInput))
         section.addView(perfRow("ADPF frame hints", adpfSwitch))
         section.addView(perfRow("Big-core render thread", bigcoreSwitch))
         section.addView(saveButton)
         section.addView(jvmButton)
+        section.addView(lowRamJvmButton)
         section.addView(jvmHint)
         return section
     }
@@ -531,7 +691,66 @@ class MainActivity : Activity() {
         }
     }
     
+    private fun getGLInfo(): Pair<String?, String?> {
+        val eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
+            return Pair(null, null)
+        }
+        val version = IntArray(2)
+        if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) {
+            return Pair(null, null)
+        }
+        val configAttributes = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_NONE
+        )
+        val eglConfigs = arrayOfNulls<android.opengl.EGLConfig>(1)
+        val numConfigs = IntArray(1)
+        if (!EGL14.eglChooseConfig(eglDisplay, configAttributes, 0, eglConfigs, 0, eglConfigs.size, numConfigs, 0)) {
+            EGL14.eglTerminate(eglDisplay)
+            return Pair(null, null)
+        }
+        val contextAttributes = intArrayOf(
+            EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
+            EGL14.EGL_NONE
+        )
+        val eglContext = EGL14.eglCreateContext(eglDisplay, eglConfigs[0], EGL14.EGL_NO_CONTEXT, contextAttributes, 0)
+        if (eglContext == EGL14.EGL_NO_CONTEXT) {
+            EGL14.eglTerminate(eglDisplay)
+            return Pair(null, null)
+        }
+        val surfaceAttributes = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
+        val eglSurface = EGL14.eglCreatePbufferSurface(eglDisplay, eglConfigs[0], surfaceAttributes, 0)
+        if (eglSurface == EGL14.EGL_NO_SURFACE) {
+            EGL14.eglDestroyContext(eglDisplay, eglContext)
+            EGL14.eglTerminate(eglDisplay)
+            return Pair(null, null)
+        }
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+            EGL14.eglDestroySurface(eglDisplay, eglSurface)
+            EGL14.eglDestroyContext(eglDisplay, eglContext)
+            EGL14.eglTerminate(eglDisplay)
+            return Pair(null, null)
+        }
+        val renderer = GLES20.glGetString(GLES20.GL_RENDERER)
+        val glVersion = GLES20.glGetString(GLES20.GL_VERSION)
+        val gles = Regex("OpenGL ES ([0-9]+\\.[0-9]+)").find(glVersion ?: "")
+            ?.groupValues?.get(1) ?: glVersion
+        EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        EGL14.eglDestroySurface(eglDisplay, eglSurface)
+        EGL14.eglDestroyContext(eglDisplay, eglContext)
+        EGL14.eglTerminate(eglDisplay)
+        return Pair(renderer, gles)
+    }
+
     private fun getGPUName(): String? {
+        return getGLInfo().first
+    }
+
+    private fun getGPUNameLegacy(): String? {
         val eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
             return null

@@ -345,6 +345,8 @@ extern "C"
             const char* gver = (const char*)gles_glGetString(GL_VERSION);
             ngg_logf("driver vendor=%s renderer=%s version=%s -> es=%d", gv ? gv : "(null)",
                      gr ? gr : "(null)", gver ? gver : "(null)", globals4es.esversion);
+            ngg_hw_set_gpu(gr ? gr : "", gv ? gv : "", globals4es.esversion);
+            ngg_hw_log();
         }
         init_internal_glDrawElementsBaseVertex();
         SHUT_LOGD("OpenGL ES Version: %s (%d)", ESVersion, globals4es.esversion);
@@ -366,21 +368,22 @@ extern "C"
         return getBeforeThirdSpace(ESVersion);
     }
 
-    // NGG: F3 only shows the fork name "sham" (see GL_VENDOR / GL_RENDERER).
+    // NGG: F3 shows the fork brand in bright white. GL_VENDOR stays "sham"
+    // for mods/tools that check the vendor string.
     const GLubyte* APIENTRY_GL4ES gl4es_glGetString(GLenum name) {
         DBG(SHUT_LOGD("glGetString(%s)\n", PrintEnum(name));)
         if (!globals4es.esversion) set_es_version();
         errorShim(GL_NO_ERROR);
         switch (name) {
         case GL_VERSION:
-            return (const GLubyte*)"lightRenDererv1 3.3";
+            return (const GLubyte*)"3.3";
         case GL_EXTENSIONS:
             BuildExtensionsList();
             return glstate->extensions;
         case GL_VENDOR:
             return (GLubyte*)"sham";
         case GL_RENDERER:
-            return (GLubyte*)"sham";
+            return (const GLubyte*)"\xC2\xA7" "flightRenDererv1 plugin by sham/Shampoo" "\xC2\xA7" "r";
         case GL_SHADING_LANGUAGE_VERSION:
             return (const GLubyte*)"4.50";
         case GL_PROGRAM_ERROR_STRING_ARB:

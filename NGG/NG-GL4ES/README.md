@@ -5,8 +5,17 @@ lightRenDererv1
 
 Original project by **BZLZHH** (and **ptitSeb** for gl4es). Fork made by **sham**. 
 
-Features
+Features (v57)
 ====
+
+- **Hardware auto-detect + tier tuning (v57):** detects GPU family/Adreno
+  series, SoC/board, RAM, CPU cores, GLES version and Vulkan loader level;
+  classifies low (Snapdragon 6/6s/4xx and below, Adreno 610 and below, 4 GB),
+  mid (6-8 GB / Snapdragon 7) and high (Adreno 7xx+, flagship). Low tier uses
+  a 14 ms ADPF target by default (mid 12, high 10) and half-sized shader and
+  program-binary memory caches on 4 GB devices.
+- **F3 brand:** `lightRenDererv1 plugin by sham/Shampoo` in bright white
+  (`GL_RENDERER` carries the white color codes, `GL_VENDOR` stays `sham`).
 
 1. Capability to handle more advanced shaders;  
 2. Capability to run Minecraft in almost all versions;
@@ -28,7 +37,7 @@ Edit in the plugin app's Performance section, or write integers to `/sdcard/NGG/
 - `upscale_scale`: `100` default; only used when `upscale=1`; `30`-`99` sets render scale.
 - `upscale_sharpness`: `25` default (percent, `25` = 0.25; 0-200 = 0.0-2.0).
 - `adpf`: `1` default; `0` disables ADPF frame hints (Android 13+).
-- `adpf_target_ms`: `10` default (4-33 ms).
+- `adpf_target_ms`: `0` (auto) default; `0` = 14/12/10 ms for low/mid/high tier, or explicit 4-33 ms.
 - `bigcore`: `1` default; pins the render thread to the highest-capacity CPU cluster.
 
 Restart Minecraft after changing these. Environment overrides are also

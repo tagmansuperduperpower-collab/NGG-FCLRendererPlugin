@@ -46,7 +46,7 @@ pub unsafe extern "C" fn ngg_free(ptr: *mut c_void) {
 
 #[no_mangle]
 pub extern "C" fn ngg_version() -> *const c_char {
-    b"ngg_core 0.5.0\0".as_ptr() as *const c_char
+    b"ngg_core 0.6.0\0".as_ptr() as *const c_char
 }
 
 #[no_mangle]
@@ -55,13 +55,14 @@ pub extern "C" fn ngg_init() {
     // directory creation while the render thread is busy.
     let cache_dir = cache::root().map(|p| p.to_string_lossy().into_owned());
     let fast = !std::env::var("NGG_FASTPATH").map(|v| v == "0").unwrap_or(false);
+    tune::init_log();
     diag::line(&format!(
-        "init {} tier={} desc={} fastpath={} cache={}",
+        "init {} tier={} fastpath={} cache={} hw: {}",
         env!("CARGO_PKG_VERSION"),
         tune::tier(),
-        tune::description(),
         fast as u8,
-        cache_dir.as_deref().unwrap_or("(none)")
+        cache_dir.as_deref().unwrap_or("(none)"),
+        tune::description()
     ));
 }
 
@@ -123,6 +124,28 @@ pub extern "C" fn ngg_state_reset() {
 #[no_mangle]
 pub extern "C" fn ngg_device_tier() -> c_int {
     tune::tier() as c_int
+}
+
+/// Called from the C renderer with the real GLES driver strings.
+#[no_mangle]
+pub unsafe extern "C" fn ngg_hw_set_gpu(
+    renderer: *const c_char,
+    vendor: *const c_char,
+    es_version: c_int,
+) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        tune::ffi_set_gpu(renderer, vendor, es_version);
+    }));
+}
+
+/// Diagnostic line for the field log after GPU detection.
+#[no_mangle]
+pub extern "C" fn ngg_hw_log() {
+    diag::line(&format!(
+        "hw tier={} {}",
+        tune::tier(),
+        tune::description()
+    ));
 }
 
 #[no_mangle]

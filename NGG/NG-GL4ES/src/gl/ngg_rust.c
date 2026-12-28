@@ -42,6 +42,10 @@ const char* ngg_version(void) { return "ngg_core (not linked)"; }
 const char* ngg_cache_dir(void) { return ""; }
 int ngg_device_tier(void) { return 1; }
 const char* ngg_device_desc(void) { return "unknown"; }
+void ngg_hw_set_gpu(const char* renderer, const char* vendor, int es_version) {
+    (void)renderer; (void)vendor; (void)es_version;
+}
+void ngg_hw_log(void) {}
 int ngg_available(void) { return 0; }
 
 char* ngg_shader_get(const char* src, int shader_type, unsigned es_version, unsigned glsl_version, size_t* out_len) {

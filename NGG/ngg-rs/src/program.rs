@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use crate::cache;
 use crate::hash::Hasher;
 
-const MEM_CACHE_LIMIT: usize = 24 * 1024 * 1024;
+const MEM_CACHE_LIMIT_MB: usize = 24;
 
 struct MemCache {
     map: HashMap<u64, Arc<(u32, Vec<u8>)>>,
@@ -36,7 +36,7 @@ impl MemCache {
         if self.map.contains_key(&key) {
             return;
         }
-        if self.bytes + value.1.len() > MEM_CACHE_LIMIT {
+        if self.bytes + value.1.len() > crate::tune::cache_limit_mb(MEM_CACHE_LIMIT_MB) * 1024 * 1024 {
             self.map.clear();
             self.bytes = 0;
         }

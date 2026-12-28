@@ -17,6 +17,9 @@ const char* ngg_version(void);
 const char* ngg_cache_dir(void);
 int ngg_device_tier(void);
 const char* ngg_device_desc(void);
+/* Feed the real GLES driver renderer/vendor + ES version into hardware detection. */
+void ngg_hw_set_gpu(const char* renderer, const char* vendor, int es_version);
+void ngg_hw_log(void);
 int ngg_available(void);
 
 char* ngg_shader_get(const char* src, int shader_type, unsigned es_version, unsigned glsl_version, size_t* out_len);
